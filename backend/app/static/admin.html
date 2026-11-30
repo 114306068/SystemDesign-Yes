@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>管理後台｜同意前十秒</title>
+<link rel="stylesheet" href="/static/site.css">
+<style>
+  .tabs { display: flex; gap: 4px; margin: 16px 0; border-bottom: 1px solid #d0d7de; }
+  .tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: #57606a; }
+  .tabs button.on { border-bottom-color: #fd8c73; color: #1f2328; font-weight: 600; }
+  .item { border-top: 1px solid #eaeef2; padding: 12px 0; }
+  .item:first-child { border-top: 0; }
+  .item h3 { font-size: 15px; margin: 0 0 4px; }
+  .fix { display: grid; grid-template-columns: 140px 1fr; gap: 8px; margin-top: 8px; }
+  .fix textarea { min-height: 60px; }
+  .source { min-height: 160px; font-size: 12px; }
+  .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>管理後台</h1>
+  <p class="lead">只審核系統不確定、或使用者回報的欄位；依熱門程度排序。</p>
+  <div class="panel" id="login">
+    <label>管理員權杖<input id="token" type="password" placeholder="預設為 admin-demo，正式使用請改環境變數 ADMIN_TOKEN"></label>
+    <button class="primary" id="enter">進入</button> <span id="login-msg" class="err"></span>
+  </div>
+  <div id="app" hidden>
+    <div class="stats" id="stats"></div>
+    <div class="tabs">
+      <button data-tab="queue" class="on">待審核</button>
+      <button data-tab="versions">所有條款版本</button>
+      <button data-tab="reference">參考資料</button>
+    </div>
+    <section id="queue" class="panel"></section>
+    <section id="versions" class="panel" hidden></section>
+    <section id="reference" class="panel" hidden></section>
+  </div>
+</main>
+<script>
+const STATUS = { yes: "是", no: "否", value: "數值／內容", not_mentioned: "條款未提及", undetermined: "無法判斷" };
+let token = sessionStorage.getItem("adminToken") || "";
+
+async function api(path, method = "GET", body) {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json", "X-Admin-Token": token },
+    body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || r.status);
+  return d;
+}
+
+function h(tag, attrs = {}, children = []) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v);
+  }
+  for (const c of [].concat(children)) if (c !== null && c !== undefined && c !== "") n.append(c);
+  return n;
+}
+
+function answer(f) { return f.status === "value" ? f.value : STATUS[f.status]; }
+
+async function refresh() {
+  const s = await api("/admin/api/stats");
+  document.getElementById("stats").replaceChildren(
+    ...[["條款版本", s.versions], ["條款網址", s.sources], ["判斷欄位", s.results],
+        ["無法判斷", s.undetermined], ["待處理回報", s.pending_reports], ["人工已確認", s.by_confidence.confirmed || 0]]
+      .map(([k, v]) => h("div", { class: "stat" }, [h("b", { text: v }), k])),
+    h("div", { class: "stat" }, [h("b", { text: s.analyzer === "rules" ? "規則式" : "AI" }), "分析方式"]));
+  await renderQueue();
+}
+
+async function renderQueue() {
+  const { items } = await api("/admin/api/queue");
+  const box = document.getElementById("queue");
+  if (!items.length) { box.replaceChildren(h("p", { class: "muted", text: "目前沒有需要審核的項目。" })); return; }
+  box.replaceChildren(...items.map(renderItem));
+}
+
+function renderItem(it) {
+  const src = it.sources.find(s => !s.expired) || it.sources[0];
+  const div = h("div", { class: "item" });
+  div.append(
+    h("h3", { text: `${it.doc_title || "（無標題）"}｜${it.label}` }),
+    h("div", {}, [
+      h("span", { class: "chip warn", text: answer(it) }), " ",
+      h("span", { class: "chip", text: it.confidence_label }), " ",
+      h("span", { class: "chip", text: `使用次數 ${it.version_hits}` }), " ",
+      it.note ? h("span", { class: "muted", text: `系統說明：${it.note}` }) : "",
+    ]),
+    it.quote ? h("div", { class: "quote", text: it.quote }) : "",
+    ...it.reports.map(r => h("div", { class: "muted", text: `使用者回報：${r.message || "（未說明）"}` })),
+    src && /^https?:/.test(src.url) ? h("div", { class: "muted" }, ["原網址：", h("a", { href: src.url, target: "_blank", text: src.url })])
+      : h("div", { class: "muted", text: "來源：使用者在網頁版貼上的文字，沒有原網址" }),
+  );
+  const hasUrl = src && /^https?:/.test(src.url);
+
+  const sourceBox = h("textarea", { class: "source", readonly: "", placeholder: "按「讀取原文」即時讀取原網址的條款（不會儲存）" });
+  const status = h("select", {}, Object.entries(STATUS).map(([k, v]) => h("option", { value: k, text: v })));
+  status.value = it.status === "undetermined" ? "value" : it.status;
+  const value = h("input", { value: it.value || "", placeholder: "例如：新臺幣20元" });
+  const quote = h("textarea", { placeholder: "從原文逐字複製的引文（是／否／數值必填）" });
+  quote.value = it.quote || "";
+  const reason = h("input", { placeholder: "校正原因（選填）" });
+  const msg = h("span", { class: "muted" });
+
+  const actions = h("div", { class: "row-actions" }, [
+    hasUrl ? h("button", { text: "讀取原文", onclick: async () => {
+      msg.textContent = "讀取中…";
+      try { const d = await api(`/admin/api/sources/text?url=${encodeURIComponent(src.url)}`); sourceBox.value = d.text; msg.textContent = ""; }
+      catch (e) { msg.textContent = e.message; }
+    } }) : "",
+    it.status !== "undetermined" ? h("button", { text: "原判斷正確", onclick: async () => {
+      try { await api(`/admin/api/results/${it.result_id}/approve`, "POST"); await refresh(); } catch (e) { msg.textContent = e.message; }
+    } }) : "",
+    h("button", { class: "primary", text: "送出校正", onclick: async () => {
+      try {
+        await api(`/admin/api/results/${it.result_id}/correct`, "POST", {
+          status: status.value, value: value.value || null, quote: quote.value || null,
+          reason: reason.value, source_text: sourceBox.value || null });
+        await refresh();
+      } catch (e) { msg.textContent = e.message; msg.className = "err"; }
+    } }),
+    msg,
+  ]);
+  div.append(
+    hasUrl ? sourceBox : "",
+    h("div", { class: "fix" }, [h("span", { text: "判斷" }), status, h("span", { text: "內容" }), value,
+      h("span", { text: "原文引文" }), quote, h("span", { text: "原因" }), reason]),
+    actions,
+  );
+  return div;
+}
+
+async function renderVersions() {
+  const { items } = await api("/admin/api/versions");
+  const box = document.getElementById("versions");
+  if (!items.length) { box.replaceChildren(h("p", { class: "muted", text: "還沒有分析過任何條款。" })); return; }
+  box.replaceChildren(...items.map(v => h("div", { class: "item" }, [
+    h("h3", { text: v.title || "（無標題）" }),
+    h("div", { class: "muted", text: `${v.doc_type}｜使用 ${v.hits} 次｜${v.analyzer}｜${v.created_at.slice(0, 10)}｜${v.content_hash.slice(0, 12)}…` }),
+    ...v.sources.map(s => h("div", { class: "muted" }, [s.expired ? h("span", { class: "chip", text: "已過期" }) : h("span", { class: "chip ok", text: "目前版本" }), " ", s.url])),
+    h("table", {}, [h("tr", {}, ["欄位", "判斷", "確定程度", "引文"].map(t => h("th", { text: t }))),
+      ...v.fields.map(f => h("tr", {}, [h("td", { text: f.label }), h("td", { text: answer(f) }),
+        h("td", { text: f.confidence_label }), h("td", { text: f.quote || f.note || "" })]))]),
+  ])));
+}
+
+async function renderReference() {
+  const d = await api("/admin/api/reference");
+  const box = document.getElementById("reference");
+  box.replaceChildren(
+    h("h2", { text: "文件類型與檢查欄位" }),
+    h("p", { class: "muted", text: "準確率不夠的欄位可以先停用，之後新分析的條款就不會顯示該欄位。" }),
+    ...d.doc_types.map(t => h("div", {}, [h("h3", { text: t.name }),
+      h("table", {}, t.fields.map(f => h("tr", {}, [h("td", { text: f.label }), h("td", { class: "muted", text: f.question }),
+        h("td", {}, [h("button", { class: "small", text: f.enabled ? "停用" : "啟用", onclick: async () => {
+          await api(`/admin/api/fields/${f.key}`, "PUT", { enabled: !f.enabled }); renderReference(); } })])])))])),
+    h("h2", { text: "企業集團" }),
+    ...d.groups.map(g => h("div", { class: "item" }, [h("h3", { text: `${g.name}（${g.members.length} 家）` }),
+      h("div", { class: "muted", text: g.members.join("、") }), g.note ? h("div", { class: "muted", text: g.note }) : ""])),
+    h("h2", { text: "網站" }),
+    h("table", {}, d.websites.map(w => h("tr", {}, [h("td", { text: w.domain }),
+      h("td", {}, [h("span", { class: w.allowed ? "chip ok" : "chip warn", text: w.allowed ? "支援" : "不支援" })]),
+      h("td", {}, [h("button", { class: "small", text: w.allowed ? "設為不支援" : "恢復支援", onclick: async () => {
+        await api(`/admin/api/websites/${encodeURIComponent(w.domain)}`, "PUT", { allowed: !w.allowed }); renderReference(); } })])]))),
+  );
+}
+
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  for (const id of ["queue", "versions", "reference"]) document.getElementById(id).hidden = id !== b.dataset.tab;
+  ({ queue: renderQueue, versions: renderVersions, reference: renderReference })[b.dataset.tab]();
+}));
+
+async function enter() {
+  try {
+    await refresh();
+    sessionStorage.setItem("adminToken", token);
+    document.getElementById("login").hidden = true;
+    document.getElementById("app").hidden = false;
+  } catch (e) {
+    document.getElementById("login-msg").textContent = token ? "權杖錯誤" : "";
+  }
+}
+document.getElementById("enter").addEventListener("click", () => { token = document.getElementById("token").value; enter(); });
+if (token) enter();
+</script>
+</body>
+</html>

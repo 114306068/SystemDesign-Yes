@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>信用卡線上申請｜示範商業銀行</title><link rel="stylesheet" href="/demo/demo.css"></head>
+<body class="bank">
+<div class="bar bank">示範商業銀行・信用卡線上申請</div>
+<main class="page">
+  <p class="demo-note">虛構的申請頁面，僅供展示。表單內容不會被擴充功能讀取或送出。</p>
+  <form class="box" action="/demo/done.html" method="get">
+    <h2 style="margin-top:0">步驟 3／3：確認條款</h2>
+    <div class="field"><label>申請卡別</label><input value="示範悠遊回饋卡" readonly></div>
+    <div class="consent">
+      <label for="agree-card">
+        <input type="checkbox" id="agree-card" required>
+        <span>我已閱讀並同意 <a href="/demo/terms/bank-card-agreement.html" target="_blank">信用卡會員約定條款</a>（必須同意始得申請）。</span>
+      </label>
+    </div>
+    <div class="consent">
+      <label for="agree-jm">
+        <input type="checkbox" id="agree-jm">
+        <span>我同意 <a href="/demo/terms/bank-joint-marketing.html" target="_blank">子公司間共同行銷及交互運用客戶資料同意條款</a>（選擇性同意，不同意不影響信用卡申請）。</span>
+      </label>
+    </div>
+    <input type="hidden" name="from" value="bank">
+    <button class="btn bank" type="submit">送出申請</button>
+  </form>
+</main>
+</body></html>

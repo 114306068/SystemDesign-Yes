@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>網頁版｜同意前十秒</title>
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<main class="wrap">
+  <h1>網頁版</h1>
+  <p class="lead">沒有安裝擴充功能時使用：貼上條款文字，產生同樣的十秒卡片。</p>
+  <div class="grid2">
+    <form id="f" class="panel">
+      <label>條款標題<input name="title" maxlength="255" placeholder="例如：子公司間共同行銷同意條款"></label>
+      <label>勾選框上的文字（選填）<input name="consent_text" maxlength="500" placeholder="例如：我同意共同行銷條款（選擇性同意）"></label>
+      <label>條款全文<textarea name="text" required minlength="20" placeholder="把條款內容貼在這裡"></textarea></label>
+      <button class="primary" type="submit">產生卡片</button>
+      <span id="msg" class="muted"></span>
+    </form>
+    <div id="card"></div>
+  </div>
+</main>
+<script src="/static/card.js"></script>
+<script>
+const host = document.getElementById("card");
+const root = host.attachShadow({ mode: "open" });
+const deviceId = localStorage.getItem("deviceId") || (() => { const id = crypto.randomUUID(); try { localStorage.setItem("deviceId", id); } catch {} return id; })();
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  .then(async r => { const d = await r.json(); if (!r.ok) throw new Error(d.detail || r.status); return d; });
+const handlers = {
+  onConfirm: id => post(`/api/results/${id}/confirm`, { device_id: deviceId }),
+  onReport: (id, message) => post(`/api/results/${id}/report`, { device_id: deviceId, message }),
+};
+document.getElementById("f").addEventListener("submit", async e => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  ConsentCard.renderCard(root, { loading: "分析中…" }, handlers);
+  try {
+    const data = await post("/api/try", { title: f.get("title"), consent_text: f.get("consent_text"), text: f.get("text") });
+    ConsentCard.renderCard(root, data, handlers);
+    document.getElementById("msg").textContent = data.documents[0].cache_hit ? "這份條款分析過，直接使用快取結果" : "";
+  } catch (err) {
+    ConsentCard.renderCard(root, { error: `分析失敗：${err.message}` }, handlers);
+  }
+});
+</script>
+</body>
+</html>

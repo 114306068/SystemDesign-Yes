@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>我的同意紀錄</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <h1>我的同意紀錄</h1>
+  <nav role="tablist">
+    <button role="tab" data-tab="records" aria-selected="true">紀錄</button>
+    <button role="tab" data-tab="add">手動新增</button>
+    <button role="tab" data-tab="settings">設定</button>
+  </nav>
+</header>
+
+<section id="tab-records">
+  <div id="overview" class="overview"></div>
+  <div class="filters" role="group" aria-label="篩選">
+    <button data-filter="all" class="on">全部</button>
+    <button data-filter="optional">選擇性同意</button>
+    <button data-filter="changed">條款已改版</button>
+    <button data-filter="unconfirmed">未確認</button>
+  </div>
+  <ul id="records"></ul>
+  <p id="empty" class="empty" hidden>還沒有任何紀錄。之後在網頁上勾選「我同意」並送出時，會自動記在這裡。</p>
+  <div class="row-end"><button id="check-now" class="link">立即檢查條款是否改版</button></div>
+</section>
+
+<section id="tab-add" hidden>
+  <p class="hint">安裝前同意過的重要項目（例如某張信用卡的共同行銷），可以自己補記。</p>
+  <form id="add-form">
+    <label>網站或公司<input name="site" required maxlength="100" placeholder="例如：示範商業銀行"></label>
+    <label>同意了什麼<input name="consent_text" required maxlength="300" placeholder="例如：信用卡共同行銷條款"></label>
+    <label>大約什麼時候<input name="date" type="date"></label>
+    <label>是否為選擇性同意
+      <select name="requirement"><option value="unknown">不確定</option><option value="optional">選擇性（可不勾）</option><option value="required">必要</option></select>
+    </label>
+    <label>撤回方式（選填）<input name="withdraw" maxlength="200" placeholder="例如：客服專線或網路銀行"></label>
+    <button type="submit" class="primary">新增</button>
+  </form>
+</section>
+
+<section id="tab-settings" hidden>
+  <form id="settings-form">
+    <fieldset>
+      <legend>勾選並送出後</legend>
+      <label class="radio"><input type="radio" name="recordMode" value="auto"> 自動記錄（可在提示中按「復原」）</label>
+      <label class="radio"><input type="radio" name="recordMode" value="ask"> 每次詢問要不要保留</label>
+      <label class="radio"><input type="radio" name="recordMode" value="off"> 不記錄</label>
+    </fieldset>
+    <label>不記錄的網站（一行一個網域）<textarea name="disabledSites" rows="3" placeholder="example.com"></textarea></label>
+    <label>後端伺服器網址<input name="serverUrl" type="url" required></label>
+    <label class="radio"><input type="checkbox" name="syncEnabled"> 同步到伺服器（預設關閉；關閉時紀錄只存在這台電腦的瀏覽器）</label>
+    <button type="submit" class="primary">儲存設定</button>
+    <span id="saved" class="saved" hidden>已儲存</span>
+  </form>
+  <hr>
+  <button id="clear-server" class="link">刪除伺服器上的同步副本</button>
+  <button id="export" class="link">匯出紀錄（JSON）</button>
+</section>
+
+<script src="popup.js"></script>
+</body>
+</html>

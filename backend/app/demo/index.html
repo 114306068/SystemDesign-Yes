@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>示範網站｜同意前十秒</title><link rel="stylesheet" href="/demo/demo.css"></head>
+<body>
+<div class="bar">同意前十秒・示範網站</div>
+<main class="page">
+  <p class="demo-note">這裡的業者與條款都是虛構的，只用來展示系統。請先安裝擴充功能（見專案 README），再打開下面的頁面。</p>
+  <div class="cards">
+    <a href="/demo/rail.html"><strong>情境一：網路訂票</strong><span class="muted">一個勾選框綁兩份文件（退票注意事項＋個資政策），屬於必要同意</span></a>
+    <a href="/demo/bank.html"><strong>情境二：信用卡線上申請</strong><span class="muted">必要的約定條款＋選擇性的共同行銷條款，可以看到分享對象與撤回方式</span></a>
+    <a href="/demo/shop.html"><strong>情境三：購物網站註冊</strong><span class="muted">會員條款（自動續約）＋隱私權政策（跨境傳輸）</span></a>
+  </div>
+  <div class="box" style="margin-top:16px">
+    <strong>模擬條款改版</strong>
+    <p class="muted">切換後，訂票的退票注意事項會變成新版本（期限改為 1 小時、手續費改為 30 元）。再到擴充功能的「我的同意紀錄」按「立即檢查條款是否改版」，就會看到改了什麼。</p>
+    <p>目前版本：<b id="v">…</b> <button id="toggle">切換版本</button></p>
+  </div>
+</main>
+<script>
+const show = d => document.getElementById("v").textContent = d.rail_version === 1 ? "第 1 版（30 分鐘、20 元）" : "第 2 版（1 小時、30 元）";
+fetch("/demo/api/rail-version").then(r => r.json()).then(show);
+document.getElementById("toggle").onclick = () => fetch("/demo/api/rail-version", { method: "POST" }).then(r => r.json()).then(show);
+</script>
+</body></html>

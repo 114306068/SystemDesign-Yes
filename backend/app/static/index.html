@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同意前十秒</title>
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<main class="wrap">
+  <h1>同意前十秒</h1>
+  <p class="lead">在按下任何「我同意」之前，十秒看懂你同意了什麼。</p>
+  <div class="tiles">
+    <a class="tile" href="/demo/"><strong>示範網站</strong><span>虛構的訂票、信用卡、購物頁面，搭配擴充功能使用</span></a>
+    <a class="tile" href="/try"><strong>網頁版</strong><span>沒有安裝擴充功能時，貼上條款文字直接產生卡片</span></a>
+    <a class="tile" href="/admin"><strong>管理後台</strong><span>審核使用者回報、校正分析結果、維護參考資料</span></a>
+    <a class="tile" href="/docs"><strong>API 文件</strong><span>後端 API 的互動式說明</span></a>
+  </div>
+  <p class="muted" id="status">正在確認伺服器狀態…</p>
+</main>
+<script>
+fetch("/api/health").then(r => r.json()).then(d => {
+  document.getElementById("status").textContent =
+    `伺服器運作中。分析方式：${d.analyzer === "rules" ? "規則式分析（未設定 AI 金鑰）" : d.analyzer + `，每份條款分析 ${d.consensus_runs} 次取共識`}`;
+});
+</script>
+</body>
+</html>

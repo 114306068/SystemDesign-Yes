@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>確認訂位｜示範高速鐵路</title><link rel="stylesheet" href="/demo/demo.css"></head>
+<body>
+<div class="bar">示範高速鐵路・網路訂票</div>
+<main class="page">
+  <p class="demo-note">虛構的訂票頁面，僅供展示。</p>
+  <form class="box" action="/demo/done.html" method="get">
+    <h2 style="margin-top:0">確認訂位明細</h2>
+    <dl class="summary">
+      <dt>行程</dt><dd>南港 → 左營</dd>
+      <dt>日期</dt><dd>2026/12/20（日）08:31</dd>
+      <dt>票種</dt><dd>全票 1 張</dd>
+      <dt>金額</dt><dd>新臺幣 1,530 元</dd>
+    </dl>
+    <div class="consent">
+      <label for="agree">
+        <input type="checkbox" id="agree" required>
+        <span>我已明確了解 <a href="/demo/terms/rail-refund.html" target="_blank">線上購票交易及取消/退票注意事項</a> 及 <a href="/demo/terms/rail-privacy.html" target="_blank">個人資料保護政策及顧客個人資料保護權益事項</a>，並且同意遵守所有規定及提供所需之個人資料。</span>
+      </label>
+    </div>
+    <input type="hidden" name="from" value="rail">
+    <button class="btn" type="submit">確認付款</button>
+  </form>
+</main>
+</body></html>

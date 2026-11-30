@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>加入會員｜示範購物</title><link rel="stylesheet" href="/demo/demo.css"></head>
+<body>
+<div class="bar shop">示範購物・加入會員</div>
+<main class="page">
+  <p class="demo-note">虛構的註冊頁面，僅供展示。表單內容不會被擴充功能讀取或送出。</p>
+  <form class="box" action="/demo/done.html" method="get">
+    <div class="field"><label>電子郵件</label><input type="email" placeholder="you@example.com"></div>
+    <div class="field"><label>密碼</label><input type="password"></div>
+    <div class="consent">
+      <label for="agree-shop">
+        <input type="checkbox" id="agree-shop" required>
+        <span>我已閱讀並同意 <a href="/demo/terms/shop-membership.html" target="_blank">會員服務條款</a> 與 <a href="/demo/terms/shop-privacy.html" target="_blank">隱私權政策</a>。</span>
+      </label>
+    </div>
+    <input type="hidden" name="from" value="shop">
+    <button class="btn shop" type="submit">註冊</button>
+  </form>
+</main>
+</body></html>
