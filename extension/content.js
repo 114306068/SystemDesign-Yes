@@ -18,6 +18,13 @@
   const BLOCK = new Set(["P", "DIV", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "TR", "BR", "SECTION",
     "ARTICLE", "TABLE", "UL", "OL", "DD", "DT", "BLOCKQUOTE"]);
   const MAX_DOCS = 5;
+  // 「我同意」選項按鈕、按鈕；排除「我不同意」
+  const AGREE_RE = /同意|接受|agree|accept/i;
+  const REFUSE_RE = /不同意|不接受|拒絕|disagree|decline|reject/i;
+  // 從勾選文字裡抓出文件名稱，例如「服務使用條款」「個人資料蒐集告知條款」
+  const DOC_NAME_RE = /([^\s，,。、；;：:「」『』【】()（）]{2,24}?(?:條款|政策|約定書|約定|注意事項|聲明|規約|須知|權益事項|告知事項|同意書))/g;
+  const INLINE_MIN = 300; // 「我同意」按鈕附近的文字至少要這麼長，才當作條款全文
+  const NAMED_MIN = 150; // 開頭就寫著文件名稱的區塊，門檻可以低一點
 
   const tracked = new Map(); // checkbox → 狀態
   let panelHost = null;
@@ -49,22 +56,95 @@
     return null;
   }
 
+  // 選項按鈕旁邊的文字（「我同意」或「我不同意」）
+  function radioLabelText(rb) {
+    if (rb.id) {
+      const label = document.querySelector(`label[for="${CSS.escape(rb.id)}"]`);
+      if (label) return label.innerText || "";
+    }
+    const wrap = rb.closest("label");
+    if (wrap) return wrap.innerText || "";
+    let t = "";
+    for (let n = rb.nextSibling; n && t.length < 30; n = n.nextSibling) {
+      if (n.nodeType === Node.ELEMENT_NODE && n.matches("input")) break;
+      t += n.textContent || "";
+    }
+    return t;
+  }
+
+  // 「○我同意 ○我不同意 共同行銷條款」：往上找到包含條款名稱的那一行
+  function radioContainer(rb) {
+    let node = rb.parentElement;
+    for (let i = 0; node && i < 4; i++, node = node.parentElement) {
+      if (node.tagName === "FORM" || node === document.body) break;
+      const text = (node.innerText || "").trim();
+      if (text.length >= 400) return null;
+      if (DOC_RE.test(text)) return node;
+    }
+    return null;
+  }
+
   function scan() {
-    for (const cb of document.querySelectorAll('input[type="checkbox"]')) {
+    for (const cb of document.querySelectorAll('input[type="checkbox"], input[type="radio"]')) {
       if (tracked.has(cb)) continue;
-      const container = consentContainer(cb);
+      let container;
+      if (cb.type === "radio") {
+        const label = radioLabelText(cb).trim();
+        if (!label || label.length > 30 || !AGREE_RE.test(label) || REFUSE_RE.test(label)) continue;
+        container = radioContainer(cb);
+      } else {
+        container = consentContainer(cb);
+      }
       if (!container) continue;
       const text = (container.innerText || "").replace(/\s+/g, " ").trim();
       if (!CONSENT_RE.test(text)) continue;
       if (!DOC_RE.test(text) && !container.querySelector("a[href]")) continue;
       track(cb, container, text);
     }
+    scanButtons();
   }
 
-  function track(cb, container, consentText) {
-    const state = { cb, container, consentText, analysis: null, result: null, docTexts: {}, recorded: false, autoOpened: false };
-    tracked.set(cb, state);
+  // ---------- 偵測「我同意」按鈕（條款直接顯示在頁面上的對話框） ----------
 
+  function isVisible(el) {
+    return !!(el.offsetParent || el.getClientRects().length);
+  }
+
+  // 從按鈕往上找，第一個裝著夠長條款文字的區塊
+  function termsBoxNear(btn) {
+    let node = btn.parentElement;
+    for (let i = 0; node && i < 6 && node !== document.body; i++, node = node.parentElement) {
+      const text = blockText(node);
+      if (text.length < INLINE_MIN) continue;
+      if (text.length > 300000) return null;
+      const label = btn.innerText || btn.value || "";
+      return DOC_RE.test(label) || DOC_RE.test(text.slice(0, 400)) ? node : null;
+    }
+    return null;
+  }
+
+  function scanButtons() {
+    const buttons = document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]');
+    for (const btn of buttons) {
+      if (tracked.has(btn) || btn.dataset.consentTenSeconds) continue;
+      const label = (btn.innerText || btn.value || "").replace(/\s+/g, " ").trim();
+      if (!label || label.length > 40 || !AGREE_RE.test(label) || REFUSE_RE.test(label)) continue;
+      if (!isVisible(btn)) continue;
+      // 已經在追蹤的勾選框旁邊的連結、按鈕不算
+      if ([...tracked.values()].some((s) => s.container.contains(btn))) continue;
+      const box = termsBoxNear(btn);
+      if (box) trackButton(btn, box, label);
+    }
+  }
+
+  function inlineTitle(box, label) {
+    const h = box.querySelector("h1, h2, h3, h4, [role=heading]");
+    const heading = h && h.textContent.replace(/\s+/g, " ").trim();
+    if (heading && heading.length <= 40) return heading;
+    return docNames(label)[0] || document.title || "頁面上的條款";
+  }
+
+  function makePill(state) {
     const pill = document.createElement("button");
     pill.type = "button";
     pill.textContent = "10 秒看懂";
@@ -77,6 +157,28 @@
       e.stopPropagation();
       openPanel(state);
     });
+    return pill;
+  }
+
+  function trackButton(btn, box, label) {
+    const state = {
+      kind: "button", cb: btn, container: box, consentText: label,
+      inline: box, inlineTitle: inlineTitle(box, label),
+      analysis: null, result: null, docTexts: {}, recorded: false, autoOpened: true,
+    };
+    tracked.set(btn, state);
+    btn.insertAdjacentElement("afterend", makePill(state));
+    // 條款對話框一出現就顯示卡片：按下「我同意」之後對話框通常馬上關閉，來不及看
+    openPanel(state);
+    // 按下「我同意」就是同意，直接記錄（在頁面跳轉前送出）
+    btn.addEventListener("click", () => record(state, true), true);
+  }
+
+  function track(cb, container, consentText) {
+    const state = { kind: cb.type, cb, container, consentText, analysis: null, result: null, docTexts: {}, recorded: false, autoOpened: false };
+    tracked.set(cb, state);
+
+    const pill = makePill(state);
     if (container.tagName === "LABEL") container.insertAdjacentElement("afterend", pill);
     else container.appendChild(pill);
 
@@ -91,13 +193,21 @@
 
   // ---------- 讀取條款 ----------
 
+  const pageUrl = () => location.href.split("#")[0];
+  const squash = (s) => (s || "").normalize("NFKC").replace(/\s+/g, "");
+
+  // 沒有真正網址的連結（href="#"、javascript:），要靠 onclick 或頁面上的彈出視窗找條款
+  const isPseudoHref = (raw) => !raw || raw === "#" || /^javascript:/i.test(raw);
+
   function linksOf(state) {
+    if (state.kind === "button") return [];
     const seen = new Set();
     const out = [];
-    for (const a of state.container.querySelectorAll("a[href]")) {
-      const raw = a.getAttribute("href") || "";
-      if (/^(javascript:|mailto:|tel:)/i.test(raw) && !a.getAttribute("aria-controls") && !a.dataset.target && !a.dataset.bsTarget) continue;
-      const key = a.href;
+    for (const a of state.container.querySelectorAll("a[href], a[onclick], [data-href], [data-url]")) {
+      const raw = (a.getAttribute("href") || "").trim();
+      if (/^(mailto:|tel:)/i.test(raw)) continue;
+      if (!(a.textContent || "").trim()) continue;
+      const key = isPseudoHref(raw) ? `text:${squash(a.textContent)}` : a.href;
       if (seen.has(key)) continue;
       seen.add(key);
       out.push(a);
@@ -114,7 +224,8 @@
         return;
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return;
-      if (node.matches(SKIP_SELECTOR)) return;
+      if (node !== root && node.matches(SKIP_SELECTOR)) return;
+      if (node.dataset && node.dataset.consentTenSeconds) return;
       const block = BLOCK.has(node.tagName);
       if (block) out += "\n";
       for (const child of node.childNodes) walk(child);
@@ -131,42 +242,122 @@
     return { title: (doc.title || (h1 && h1.textContent) || "").trim(), text: root ? blockText(root) : "" };
   }
 
-  async function loadDocument(a) {
-    const raw = a.getAttribute("href") || "";
-    const linkTitle = (a.textContent || "").trim();
+  // 勾選文字裡提到的文件名稱
+  function docNames(text) {
+    const names = [];
+    for (const m of (text || "").matchAll(DOC_NAME_RE)) {
+      const name = m[1].replace(/^(?:我已閱讀並同意|我已閱讀|閱讀並同意|我同意|同意|並同意|及|與|和|暨|相關)+/, "");
+      if (name.length >= 2 && !names.includes(name)) names.push(name);
+    }
+    return names.slice(0, MAX_DOCS);
+  }
+
+  // 從 onclick、data-href 等屬性找出條款網址，例如 onclick="window.open('/terms.html')"
+  function urlFromAttributes(a) {
+    const candidates = [a.dataset.href, a.dataset.url, a.dataset.link];
+    const js = `${a.getAttribute("onclick") || ""} ${a.getAttribute("href") || ""}`;
+    const m = js.match(/(?:window\.open|location\.assign|location\.replace)\s*\(\s*['"]([^'"]+)['"]|location(?:\.href)?\s*=\s*['"]([^'"]+)['"]/);
+    if (m) candidates.push(m[1] || m[2]);
+    for (const c of candidates) {
+      if (!c) continue;
+      try {
+        const u = new URL(c, location.href);
+        if (/^https?:$/.test(u.protocol)) return u.href;
+      } catch { /* 不是網址 */ }
+    }
+    return null;
+  }
+
+  // 頁面上已經有的條款全文（彈出視窗常常預先放在頁面裡、只是隱藏起來）：
+  // 找開頭附近出現文件名稱、而且夠長的最小區塊
+  function findInlineDoc(name, exclude) {
+    const key = squash(name);
+    if (key.length < 2) return null;
+    let best = null;
+    let bestLen = Infinity;
+    for (const el of document.body.querySelectorAll("div, section, article, dialog, aside, main, td, pre")) {
+      if (exclude && el.contains(exclude)) continue;
+      if (el.dataset.consentTenSeconds) continue;
+      const len = (el.textContent || "").length;
+      if (len < NAMED_MIN || len >= bestLen || len > 300000) continue;
+      if (!squash(el.textContent.slice(0, 400)).includes(key)) continue;
+      best = el;
+      bestLen = len;
+    }
+    return best;
+  }
+
+  function inlineDocument(el, title) {
+    // 同一頁可能有好幾份條款，用錨點區分，卡片上的結果才不會互相蓋掉
+    const anchor = el.id || `terms-${encodeURIComponent(squash(title).slice(0, 30))}`;
+    return { url: `${pageUrl()}#${anchor}`, title, text: blockText(el) };
+  }
+
+  async function loadDocument(a, state) {
+    const raw = (a.getAttribute("href") || "").trim();
+    const linkTitle = (a.textContent || "").replace(/\s+/g, " ").trim();
     // 同一頁的彈出視窗或錨點
     const targetId = a.getAttribute("aria-controls") || (a.dataset.bsTarget || a.dataset.target || "").replace(/^#/, "") ||
       (raw.startsWith("#") ? raw.slice(1) : "");
     if (targetId) {
       const el = document.getElementById(targetId);
-      if (el) {
-        return { url: `${location.href.split("#")[0]}#${targetId}`, title: linkTitle, text: blockText(el) };
+      if (el) return inlineDocument(el, linkTitle);
+    }
+    const url = isPseudoHref(raw) ? urlFromAttributes(a) : a.href;
+    let error = null;
+    let fetched = null;
+    if (url) {
+      const res = await send("FETCH_DOC", { url });
+      if (res.ok) {
+        const { title, text } = extractFromHtml(res.html);
+        fetched = { url, title: title || linkTitle, text };
+        if (squash(text).length >= 200) return fetched;
+      } else {
+        error = res.error;
       }
     }
-    const res = await send("FETCH_DOC", { url: a.href });
-    if (!res.ok) return { url: a.href, title: linkTitle, error: res.error };
-    const { title, text } = extractFromHtml(res.html);
-    return { url: a.href, title: title || linkTitle, text };
+    // 讀不到網址、或讀到的內容很少（網頁要執行程式才顯示）時，找頁面上已經有的條款內容
+    const el = findInlineDoc(linkTitle, state.container);
+    if (el) return inlineDocument(el, linkTitle);
+    if (fetched && squash(fetched.text).length >= 20) return fetched;
+    if (fetched) error = "這份條款的網頁要執行程式才會顯示內容，沒辦法自動讀取，請點連結直接閱讀。";
+    return {
+      url: url || pageUrl(),
+      title: linkTitle,
+      error: error || "這份條款要點開才會載入，沒辦法自動讀取，請點連結直接閱讀。",
+    };
+  }
+
+  // 每個勾選背後要讀的文件：連結優先；沒有連結時，用勾選文字裡的文件名稱找頁面上的條款
+  async function loadDocuments(state) {
+    if (state.kind === "button") return [inlineDocument(state.inline, state.inlineTitle)];
+    const docs = [];
+    for (const a of linksOf(state)) docs.push(await loadDocument(a, state)); // 一份一份讀，不同時發出大量請求
+    if (!docs.length) {
+      for (const name of docNames(state.consentText)) {
+        const el = findInlineDoc(name, state.container);
+        if (el) docs.push(inlineDocument(el, name));
+      }
+    }
+    return docs;
   }
 
   function analyze(state) {
     if (state.analysis) return state.analysis;
     state.analysis = (async () => {
-      const links = linksOf(state);
-      if (!links.length) {
+      const docs = await loadDocuments(state);
+      if (!docs.length) {
         return { requirement: "unknown", documents: [], error: "這個勾選沒有連結到條款文件，請直接閱讀頁面上的說明。" };
       }
-      const docs = [];
-      for (const a of links) docs.push(await loadDocument(a)); // 一份一份讀，不同時發出大量請求
       for (const d of docs) if (d.text) state.docTexts[d.url] = d.text;
       const ok = docs.filter((d) => !d.error);
       const result = await send("API", {
         path: "/api/analyze",
         method: "POST",
         body: {
-          page_url: location.href.split("#")[0],
+          page_url: pageUrl(),
           consent_text: state.consentText.slice(0, 500),
-          dom_required: state.cb.required || null,
+          dom_required: state.kind === "button" ? null : state.cb.required || null,
           documents: ok.map(({ url, title, text }) => ({ url, title, text: text.slice(0, 200000) })),
         },
       });
@@ -227,7 +418,7 @@
         body: { device_id: await send("GET_DEVICE_ID"), message } }),
       originalQuote: (url, quote) => originalQuote(state, url, quote),
     };
-    const count = Math.max(1, linksOf(state).length);
+    const count = Math.max(1, linksOf(state).length || docNames(state.consentText).length);
     ConsentCard.renderCard(root, { loading: `正在讀取 ${count} 份條款…` }, handlers);
     const result = await analyze(state);
     if (panelHost && panelHost.shadowRoot === root) ConsentCard.renderCard(root, result, handlers);
@@ -273,7 +464,7 @@
     const rec = {
       id: crypto.randomUUID(),
       site: location.hostname,
-      page_url: location.href.split("#")[0],
+      page_url: pageUrl(),
       page_title: document.title,
       consent_text: state.consentText.slice(0, 300),
       requirement: result ? result.requirement : "unknown",
@@ -282,7 +473,9 @@
       // 自動模式且確定送出 → 直接算確認；詢問模式或不確定 → 先標為未確認
       status: settings.recordMode === "auto" && certain ? "confirmed" : "unconfirmed",
       source: settings.recordMode,
-      documents: result ? summarize(result) : linksOf(state).map((a) => ({ url: a.href, title: a.textContent.trim() })),
+      documents: result ? summarize(result)
+        : state.kind === "button" ? [{ url: pageUrl(), title: state.inlineTitle }]
+        : linksOf(state).map((a) => ({ url: urlFromAttributes(a) || a.href || pageUrl(), title: a.textContent.trim() })),
       partner_count: result && result.overview ? result.overview.partner_count || 0 : 0,
       groups: result && result.overview ? result.overview.groups || [] : [],
       note: result ? "" : "記錄時尚未完成分析",
@@ -294,7 +487,7 @@
 
   function onCommit(scope, certain) {
     for (const state of tracked.values()) {
-      if (state.cb.checked && !state.recorded && (scope === document || scope.contains(state.cb))) {
+      if (state.kind !== "button" && state.cb.checked && !state.recorded && (scope === document || scope.contains(state.cb))) {
         record(state, certain);
       }
     }
