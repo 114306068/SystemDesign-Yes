@@ -18,7 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from .analyzers.rules import detect_requirement
+from .analyzers.rules import detect_requirement, infer_requirement_from_documents
 from .config import Settings, settings as default_settings
 from .db import Base, make_session_factory
 from .models import (
@@ -136,7 +136,7 @@ def create_app(settings: Settings = default_settings, ai_analyzer="auto") -> Fas
         if not site.allowed:
             raise HTTPException(403, "此網站已設定為不支援自動分析，請直接閱讀原文")
 
-        requirement, reason = detect_requirement(body.consent_text, body.dom_required)
+        requirement, reason, inferred = detect_requirement(body.consent_text, body.dom_required, body.dom_signals)
         documents = []
         for doc in body.documents:
             if domain_of(doc.url) and not _site_allowed(db, doc.url):
@@ -151,18 +151,18 @@ def create_app(settings: Settings = default_settings, ai_analyzer="auto") -> Fas
                 logger.exception("分析失敗：%s", doc.url)
                 documents.append({"url": doc.url, "title": doc.title, "error": _analysis_error_message(err)})
 
-        # 共同行銷條款若明確寫「不同意不影響服務」，即使勾選文字沒說，也視為選擇性同意
+        # 勾選文字和網頁都沒說明時，從條款內容判斷或推測
         if requirement == "unknown":
-            for d in documents:
-                for f in d.get("fields", []):
-                    if f["key"] == "can_refuse" and f["status"] == "yes":
-                        requirement, reason = "optional", "條款寫明不同意不影響主要服務"
+            guess = infer_requirement_from_documents(documents)
+            if guess:
+                requirement, reason, inferred = guess
 
         item = _upsert_consent_item(db, site, body.consent_text, requirement, documents)
         return {
             "consent_item_id": item.id if item else None,
             "requirement": requirement,
             "requirement_reason": reason,
+            "requirement_inferred": inferred,
             "documents": documents,
             "overview": _overview(documents),
             "disclaimer": "本卡片只摘錄條款內容，不構成法律意見，一切以條款原文為準。",
@@ -173,8 +173,13 @@ def create_app(settings: Settings = default_settings, ai_analyzer="auto") -> Fas
         """網頁版：使用者自己貼上條款文字。"""
         url = f"manual://{sha256(normalize(body.text))[:16]}"
         card = pipeline.analyze_document(db, url, body.title, body.text)
-        requirement, reason = detect_requirement(body.consent_text, None)
-        return {"requirement": requirement, "requirement_reason": reason, "documents": [card],
+        requirement, reason, inferred = detect_requirement(body.consent_text, None)
+        if requirement == "unknown":
+            guess = infer_requirement_from_documents([card])
+            if guess:
+                requirement, reason, inferred = guess
+        return {"requirement": requirement, "requirement_reason": reason, "requirement_inferred": inferred,
+                "documents": [card],
                 "overview": _overview([card]),
                 "disclaimer": "本卡片只摘錄條款內容，不構成法律意見，一切以條款原文為準。"}
 

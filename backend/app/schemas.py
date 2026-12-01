@@ -13,6 +13,8 @@ class AnalyzeIn(BaseModel):
     page_url: str = Field(max_length=1024)
     consent_text: str = Field(default="", max_length=500)
     dom_required: bool | None = None
+    # 擴充功能觀察到的網頁行為，例如 {"unlocks_submit": true, "has_decline_option": false}
+    dom_signals: dict[str, bool] | None = None
     documents: list[DocumentIn] = Field(default_factory=list, max_length=5)
 
 

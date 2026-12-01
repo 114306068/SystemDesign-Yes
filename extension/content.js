@@ -182,6 +182,9 @@
     if (container.tagName === "LABEL") container.insertAdjacentElement("afterend", pill);
     else container.appendChild(pill);
 
+    // 記下還沒勾選時，哪些送出按鈕是不能按的（勾選後變成可以按，代表這是必要同意）
+    state.lockedButtons = cb.checked ? [] : lockedCommitButtons(cb);
+
     // 第一次勾選時自動顯示卡片（不擋住勾選本身）
     cb.addEventListener("change", () => {
       if (cb.checked && !state.autoOpened) {
@@ -189,6 +192,62 @@
         openPanel(state);
       }
     });
+  }
+
+  // ---------- 判斷是否必要同意：觀察網頁行為（只觀察，不替使用者勾選或點擊） ----------
+
+  function isDisabledButton(btn) {
+    if (btn.disabled || btn.getAttribute("aria-disabled") === "true") return true;
+    if (/(^|[\s_-])(disabled?|inactive)([\s_-]|$)/i.test(btn.getAttribute("class") || "")) return true;
+    return getComputedStyle(btn).pointerEvents === "none";
+  }
+
+  function commitButtons(cb) {
+    const scope = cb.form || document;
+    return [...scope.querySelectorAll('button, input[type="submit"], input[type="button"], a[role="button"], [role="button"], a[class*="btn"]')]
+      .filter((b) => {
+        if (b.dataset.consentTenSeconds) return false;
+        const text = (b.innerText || b.value || "").trim();
+        return text && text.length < 20 && COMMIT_RE.test(text) && isVisible(b);
+      });
+  }
+
+  function lockedCommitButtons(cb) {
+    return commitButtons(cb).filter(isDisabledButton);
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // 任何一個勾選改變後，重新記錄其他「還沒勾」的勾選框所面對的按鈕狀態。
+  // 這樣按鈕變成可以按時，只會算在最後勾的那一個身上，不會誤判之後才勾的選擇性同意。
+  let lockTimer = null;
+  document.addEventListener("change", (e) => {
+    if (!tracked.has(e.target)) return;
+    clearTimeout(lockTimer);
+    lockTimer = setTimeout(() => {
+      for (const st of tracked.values()) {
+        if (st.kind !== "button" && !st.cb.checked) st.lockedButtons = lockedCommitButtons(st.cb);
+      }
+    }, 300);
+  }, true);
+
+  async function domSignals(state) {
+    if (state.kind === "button") return { gate_button: true };
+    const cb = state.cb;
+    const signals = {
+      required: cb.required || cb.getAttribute("aria-required") === "true",
+      unlocks_submit: false,
+      has_decline_option: false,
+    };
+    if (cb.type === "radio" && cb.name) {
+      const group = document.querySelectorAll(`input[type="radio"][name="${CSS.escape(cb.name)}"]`);
+      signals.has_decline_option = [...group].some((r) => r !== cb && REFUSE_RE.test(radioLabelText(r)));
+    }
+    if (cb.checked && state.lockedButtons && state.lockedButtons.length) {
+      await sleep(300); // 等網頁的程式更新按鈕狀態
+      signals.unlocks_submit = state.lockedButtons.some((b) => b.isConnected && !isDisabledButton(b));
+    }
+    return signals;
   }
 
   // ---------- 讀取條款 ----------
@@ -345,6 +404,7 @@
   function analyze(state) {
     if (state.analysis) return state.analysis;
     state.analysis = (async () => {
+      const signals = await domSignals(state);
       const docs = await loadDocuments(state);
       if (!docs.length) {
         return { requirement: "unknown", documents: [], error: "這個勾選沒有連結到條款文件，請直接閱讀頁面上的說明。" };
@@ -358,6 +418,7 @@
           page_url: pageUrl(),
           consent_text: state.consentText.slice(0, 500),
           dom_required: state.kind === "button" ? null : state.cb.required || null,
+          dom_signals: signals,
           documents: ok.map(({ url, title, text }) => ({ url, title, text: text.slice(0, 200000) })),
         },
       });
@@ -469,6 +530,7 @@
       consent_text: state.consentText.slice(0, 300),
       requirement: result ? result.requirement : "unknown",
       requirement_reason: result ? result.requirement_reason : "",
+      requirement_inferred: result ? !!result.requirement_inferred : false,
       recorded_at: new Date().toISOString(),
       // 自動模式且確定送出 → 直接算確認；詢問模式或不確定 → 先標為未確認
       status: settings.recordMode === "auto" && certain ? "confirmed" : "unconfirmed",

@@ -189,7 +189,11 @@
     } else if (data.error) {
       body.appendChild(el("div", { class: "err", text: data.error }));
     } else {
-      const [cls, text] = REQ[data.requirement] || REQ.unknown;
+      const [cls, label] = REQ[data.requirement] || REQ.unknown;
+      // 從條款類型推測出來的結果，說法要保守一點
+      const text = data.requirement_inferred && data.requirement !== "unknown"
+        ? `推測為${data.requirement === "required" ? "必要同意" : "選擇性同意"}`
+        : label;
       const docs = data.documents || [];
       body.appendChild(el("div", { class: "req" }, [
         el("span", { class: `badge ${cls}`, text }),

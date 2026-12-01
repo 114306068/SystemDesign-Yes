@@ -273,13 +273,53 @@ class RuleAnalyzer:
         return None
 
 
-def detect_requirement(consent_text: str, dom_required: bool | None) -> tuple[str, str]:
-    """判斷一個勾選是「必要同意」還是「選擇性同意」。回傳 (requirement, 理由)。"""
+_OPTIONAL_TEXT = re.compile(
+    r"選擇性|非必要|非必填|選填|可不勾選?|得不勾選|不勾選?亦可|不影響[^。]{0,10}(?:申請|服務|購買|使用|交易|權益)|自由選擇|自行決定"
+)
+_REQUIRED_TEXT = re.compile(r"必要|必須|必填|必選|須同意|需同意|始得|才能|方可|始可|方能|否則無法|否則將無法")
+# 行銷、訂閱類的勾選通常可以不勾（只作為推測）
+_MARKETING_TEXT = re.compile(r"電子報|訂閱|優惠(?:訊息|資訊|通知)|行銷|廣告|推播|活動(?:訊息|資訊)|願意(?:收到|接收)|我想(?:收到|接收)|共同行銷")
+
+
+def detect_requirement(consent_text: str, dom_required: bool | None, signals: dict | None = None) -> tuple[str, str, bool]:
+    """判斷一個勾選是「必要同意」還是「選擇性同意」。
+
+    回傳 (requirement, 理由, 是否為推測)。依可靠程度由高到低檢查：
+    1. 勾選文字明寫（選擇性／必須同意）
+    2. 網頁行為：設為必填、勾選後「下一步」才能按、只有「我同意」按鈕才能繼續
+    3. 網頁提供「我不同意」選項
+    4. 推測：行銷、訂閱類的勾選
+    文件內容的推測（條款寫明可拒絕、服務條款通常必要）在 API 層處理，因為要先分析完文件。
+    """
     t = consent_text or ""
-    if re.search(r"選擇性|非必要|可不勾選|得不勾選|不影響[^。]{0,10}(?:申請|服務|購買|使用)|自由選擇", t):
-        return "optional", "勾選文字說明為選擇性同意"
-    if re.search(r"必要|必須|須同意|始得|才能|方可|始可", t):
-        return "required", "勾選文字說明須同意才能繼續"
-    if dom_required:
-        return "required", "網頁將此勾選設為必填"
-    return "unknown", "網頁沒有說明是否可以不勾"
+    signals = signals or {}
+    if _OPTIONAL_TEXT.search(t):
+        return "optional", "勾選文字說明為選擇性同意", False
+    if _REQUIRED_TEXT.search(t) or re.match(r"^\s*[*＊]", t):
+        return "required", "勾選文字說明須同意才能繼續", False
+    if dom_required or signals.get("required"):
+        return "required", "網頁將此勾選設為必填", False
+    if signals.get("unlocks_submit"):
+        return "required", "勾選之前，網頁的送出按鈕無法按", False
+    if signals.get("gate_button"):
+        return "required", "這個畫面只有「我同意」按鈕可以繼續", False
+    if signals.get("has_decline_option"):
+        return "optional", "網頁提供「我不同意」的選項", False
+    if _MARKETING_TEXT.search(t):
+        return "optional", "行銷、訂閱類的同意通常可以不勾", True
+    return "unknown", "網頁沒有說明是否可以不勾", False
+
+
+def infer_requirement_from_documents(documents: list[dict]) -> tuple[str, str, bool] | None:
+    """勾選文字和網頁都沒說明時，從條款內容推測。"""
+    fields = [f for d in documents for f in d.get("fields", [])]
+    if any(f["key"] == "can_refuse" and f["status"] == "yes" for f in fields):
+        return "optional", "條款寫明不同意不影響主要服務", False
+    if any(f["key"] == "can_refuse" and f["status"] == "no" for f in fields):
+        return "required", "條款寫明須同意才能使用服務", False
+    types = {d.get("doc_type") for d in documents if d.get("doc_type")}
+    if types and types <= {"joint_marketing"}:
+        return "optional", "共同行銷的同意通常可以不勾", True
+    if types and types & {"transaction", "membership", "privacy"} and "joint_marketing" not in types:
+        return "required", "服務條款、交易條款或個資告知通常是使用服務的前提", True
+    return None

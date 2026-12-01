@@ -120,3 +120,37 @@ def test_consensus_text_field_disagrees_when_quotes_are_different_passages():
         [FieldAnswer("data_collected", "value", "委外廠商", quote="提供予委外廠商")],
     ]
     assert consensus(runs, [DATA], PRIVACY)[0].status == "undetermined"
+
+
+# ---------- 必要／選擇性同意的判斷 ----------
+
+from app.analyzers.rules import detect_requirement, infer_requirement_from_documents  # noqa: E402
+
+
+def test_requirement_from_page_behaviour():
+    text = "我已閱讀並同意服務使用條款"
+    assert detect_requirement(text, None) == ("unknown", "網頁沒有說明是否可以不勾", False)
+    assert detect_requirement(text, None, {"unlocks_submit": True})[0] == "required"
+    assert detect_requirement(text, None, {"gate_button": True})[0] == "required"
+    assert detect_requirement(text, None, {"required": True})[0] == "required"
+    assert detect_requirement("我同意 共同行銷條款", None, {"has_decline_option": True})[0] == "optional"
+
+
+def test_requirement_text_beats_page_behaviour():
+    # 勾選文字明寫「選擇性」時，以文字為準
+    assert detect_requirement("（選擇性）我同意接收優惠訊息", None, {"unlocks_submit": True})[0] == "optional"
+    assert detect_requirement("＊我已閱讀並同意會員條款", None)[0] == "required"
+
+
+def test_marketing_opt_in_is_inferred_optional():
+    req, _, inferred = detect_requirement("我願意收到電子報與優惠訊息", None)
+    assert req == "optional" and inferred
+
+
+def test_requirement_inferred_from_document_types():
+    assert infer_requirement_from_documents([{"doc_type": "membership", "fields": []}]) == (
+        "required", "服務條款、交易條款或個資告知通常是使用服務的前提", True)
+    assert infer_requirement_from_documents([{"doc_type": "joint_marketing", "fields": []}])[0] == "optional"
+    refuse_yes = [{"doc_type": "joint_marketing", "fields": [{"key": "can_refuse", "status": "yes"}]}]
+    assert infer_requirement_from_documents(refuse_yes)[2] is False
+    assert infer_requirement_from_documents([]) is None

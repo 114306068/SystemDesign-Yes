@@ -72,7 +72,8 @@ function renderRecord(r) {
     h("div", { class: "consent", text: r.consent_text })
   );
   li.append(h("div", { class: "tags" }, [
-    h("span", { class: `tag ${r.requirement}`, text: REQ[r.requirement] || REQ.unknown }),
+    h("span", { class: `tag ${r.requirement}`,
+      text: (r.requirement_inferred && r.requirement !== "unknown" ? "推測：" : "") + (REQ[r.requirement] || REQ.unknown) }),
     h("span", { class: `tag status-${r.status}`, text: STATUS[r.status] || r.status }),
     r.source === "manual" ? h("span", { class: "tag", text: "手動補記" }) : "",
     r.partner_count ? h("span", { class: "tag", text: `分享給 ${r.partner_count} 家公司` }) : "",
