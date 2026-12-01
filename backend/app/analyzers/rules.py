@@ -119,11 +119,18 @@ class RuleAnalyzer:
             return FieldAnswer("cancel_fee", "value", value="免收", quote=_window(free[0], free[1].span()))
         return None
 
+    # 業者端取消活動（「取消演出」「航班取消」「停辦課程」）；不含消費者自己「取消訂單」
+    _EVENT_CANCEL = (
+        r"(?:取消|停辦|停止|延期)\s*(?:演出|活動|課程|航班|班次|場次|表演|比賽)"
+        r"|(?:演出|活動|課程|航班|班次|場次|表演|比賽)\s*(?:取消|停辦|延期)"
+    )
+
     def _f_cancel_exceptions(self, sents):
         s, m = _find(
             sents,
-            r"颱風|天災|不可抗力|停駛|取消|延誤|地震",
-            r"(?:颱風|天災|不可抗力|停駛|延誤|地震)[^。；]{0,40}(?:免收|免付|全額|不收|另行)",
+            r"颱風|天災|不可抗力|停駛|取消|延誤|地震|停辦|延期",
+            r"(?:颱風|天災|不可抗力|停駛|延誤|地震|" + self._EVENT_CANCEL + r")"
+            r"[^。；]{0,40}(?:免收|免付|全額|不收|另行)",
         )
         if s:
             return FieldAnswer("cancel_exceptions", "value", value=_text_value(s),
@@ -135,7 +142,7 @@ class RuleAnalyzer:
     _DATA_WORDS = [
         "姓名", "身分證", "出生年月日", "生日", "性別", "電話", "手機", "地址", "電子郵件", "Email",
         "信用卡", "帳戶", "消費紀錄", "交易紀錄", "位置", "IP", "Cookie", "裝置", "職業", "財務",
-        "護照", "乘車紀錄", "瀏覽紀錄",
+        "護照", "乘車紀錄", "瀏覽紀錄", "病歷", "健康", "生物特徵",
     ]
 
     def _f_data_collected(self, sents):
@@ -181,11 +188,23 @@ class RuleAnalyzer:
             return FieldAnswer("retention", "value", value=m.group(0), quote=_window(s, m.span()))
         return None
 
+    _ABROAD = r"境外|國外|海外|跨境|國際傳輸|其他國家"
+    _COUNTRIES = (
+        r"日本|美國|新加坡|香港|澳門|中國|大陸|韓國|南韓|歐盟|歐洲|愛爾蘭|德國|英國|法國|荷蘭|"
+        r"澳洲|加拿大|印度|越南|泰國|馬來西亞|菲律賓|印尼"
+    )
+    # 「伺服器位於日本」「資料儲存於位於新加坡的資料中心」這類直接寫地點的說法
+    _STORED_AT = r"(?:伺服器|主機|資料中心|雲端|資料|個人資料)[^。；]{0,15}(?:位於|設於|存放於|儲存於|傳輸至|傳送至)"
+
     def _f_cross_border(self, sents):
-        s, m = _find(sents, r"境外|國外|海外|跨境|國際傳輸|其他國家", r"(?:不會|不得|未)[^。；]{0,15}(?:境外|國外|海外|跨境)")
+        s, m = _find(sents, self._ABROAD + "|" + self._COUNTRIES,
+                     r"(?:不會|不得|未)[^。；]{0,15}(?:" + self._ABROAD + "|" + self._COUNTRIES + ")")
         if s:
             return FieldAnswer("cross_border", "no", quote=_window(s, m.span()))
-        s, m = _find(sents, r"境外|國外|海外|跨境|國際傳輸|其他國家", r"境外|國外|海外|跨境|國際傳輸|其他國家")
+        s, m = _find(sents, self._ABROAD, self._ABROAD)
+        if s:
+            return FieldAnswer("cross_border", "yes", quote=_window(s, m.span()))
+        s, m = _find(sents, self._COUNTRIES, self._STORED_AT + r"[^。；]{0,10}?(?:" + self._COUNTRIES + ")")
         if s:
             return FieldAnswer("cross_border", "yes", quote=_window(s, m.span()))
         return None

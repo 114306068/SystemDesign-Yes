@@ -66,7 +66,9 @@ def test_goldset_regression():
     root = Path(__file__).resolve().parent.parent
     out = subprocess.run([sys.executable, str(root / "scripts" / "evaluate.py")], capture_output=True, text=True,
                          cwd=root, check=True).stdout
-    assert "文件分類正確：11/11" in out
+    classified = out.split("文件分類正確：")[1].split("\n")[0]
+    correct, total = classified.split("/")
+    assert correct == total, f"文件分類有錯：{classified}"
     wrong_rate = int(out.split("顯示了答案但答案錯誤的比例：")[1].split("%")[0])
     assert wrong_rate <= 5
 
