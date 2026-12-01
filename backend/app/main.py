@@ -6,6 +6,7 @@
 - /try            網頁版：貼上條款文字直接產生卡片
 - /demo/          示範網站（虛構的訂票、信用卡、購物頁面）
 """
+import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -51,6 +52,34 @@ from .schemas import (
 )
 from .seed import seed_reference_data
 from .text_utils import html_to_text, locate, normalize, sha256
+
+logger = logging.getLogger("consent")
+
+
+def _analysis_error_message(err: Exception) -> str:
+    """把 AI 服務的錯誤翻成使用者看得懂的說明（後端視窗會印出完整錯誤）。"""
+    try:
+        import anthropic
+    except ImportError:  # 沒裝 SDK 時不會走到 AI 分析
+        anthropic = None
+    if anthropic is not None:
+        if isinstance(err, anthropic.AuthenticationError):
+            return "AI 分析失敗：API 金鑰無效，請檢查 ANTHROPIC_API_KEY"
+        if isinstance(err, anthropic.PermissionDeniedError):
+            return "AI 分析失敗：這組 API 金鑰沒有使用權限"
+        if isinstance(err, anthropic.NotFoundError):
+            return "AI 分析失敗：找不到指定的模型，請檢查 ANTHROPIC_MODEL"
+        if isinstance(err, anthropic.RateLimitError):
+            return "AI 分析失敗：請求太頻繁，請稍後再試"
+        if isinstance(err, anthropic.APIConnectionError):
+            return "AI 分析失敗：連不上 AI 服務，請檢查網路"
+        if isinstance(err, anthropic.BadRequestError):
+            if "credit" in str(err).lower():
+                return "AI 分析失敗：API 帳戶額度不足，請到 Anthropic Console 儲值"
+            return f"AI 分析失敗：請求格式錯誤（{str(err)[:120]}）"
+        if isinstance(err, anthropic.APIStatusError):
+            return f"AI 分析失敗：AI 服務暫時無法使用（{err.status_code}），請稍後再試"
+    return f"AI 分析失敗：{str(err)[:120] or type(err).__name__}"
 
 APP_DIR = Path(__file__).parent
 EXTENSION_DIR = APP_DIR.parent.parent / "extension"
@@ -116,7 +145,11 @@ def create_app(settings: Settings = default_settings, ai_analyzer="auto") -> Fas
             if len(normalize(doc.text)) < 20:
                 documents.append({"url": doc.url, "title": doc.title, "error": "讀不到條款內容，請直接閱讀原文"})
                 continue
-            documents.append(pipeline.analyze_document(db, doc.url, doc.title, doc.text))
+            try:
+                documents.append(pipeline.analyze_document(db, doc.url, doc.title, doc.text))
+            except Exception as err:  # AI 服務出錯（金鑰、額度、網路等）時，不要讓整張卡片失敗
+                logger.exception("分析失敗：%s", doc.url)
+                documents.append({"url": doc.url, "title": doc.title, "error": _analysis_error_message(err)})
 
         # 共同行銷條款若明確寫「不同意不影響服務」，即使勾選文字沒說，也視為選擇性同意
         if requirement == "unknown":

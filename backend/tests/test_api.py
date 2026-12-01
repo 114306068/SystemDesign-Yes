@@ -193,3 +193,24 @@ def test_pages_and_demo_version_toggle(client):
     assert "30分鐘" in client.get("/demo/terms/rail-refund.html").text
     client.post("/demo/api/rail-version")
     assert "1小時" in client.get("/demo/terms/rail-refund.html").text
+
+
+class BrokenAI:
+    """模擬 AI 服務出錯（例如金鑰無效、額度不足）。"""
+
+    name = "llm:broken"
+
+    def analyze(self, text, doc_type, fields, doc_type_name=""):
+        raise RuntimeError("模擬的 AI 錯誤")
+
+
+def test_ai_failure_shows_error_instead_of_500():
+    client = make_client(ai=BrokenAI(), consensus_runs=1)
+    data = analyze(client, [demo_doc("rail-refund.html")])
+    doc = data["documents"][0]
+    assert "AI 分析失敗" in doc["error"]
+    # 失敗的結果不能被快取，修好之後要能重新分析
+    from app.models import TermsVersion
+
+    with client.app.state.session_factory() as db:
+        assert db.query(TermsVersion).count() == 0

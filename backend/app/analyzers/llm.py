@@ -76,11 +76,15 @@ class ClaudeAnalyzer:
     def analyze(self, text: str, doc_type: str, fields: list[FieldSpec], doc_type_name: str = "") -> list[FieldAnswer]:
         message = self.client.messages.create(
             model=self.model,
-            max_tokens=4000,
-            # 取共識時要比較多次分析的結果，答案越穩定越好
-            temperature=0,
+            # 新版模型會先思考再回答，思考也算在 max_tokens 內，要留夠空間，否則 JSON 會被截斷。
+            # 注意：新版模型不接受 temperature 等取樣參數（會回傳 400），不要加。
+            max_tokens=16000,
             system=SYSTEM_PROMPT,
             messages=[{"role": "user", "content": build_prompt(text, doc_type_name or doc_type, fields)}],
         )
+        if message.stop_reason == "refusal":
+            raise RuntimeError("AI 拒絕分析這份文件")
+        if message.stop_reason == "max_tokens":
+            raise RuntimeError("AI 回應太長被截斷")
         raw = "".join(block.text for block in message.content if getattr(block, "type", "") == "text")
         return parse_response(raw, fields)
