@@ -23,6 +23,11 @@
   const REFUSE_RE = /不同意|不接受|拒絕|disagree|decline|reject/i;
   // 從勾選文字裡抓出文件名稱，例如「服務使用條款」「個人資料蒐集告知條款」
   const DOC_NAME_RE = /([^\s，,。、；;：:「」『』【】()（）]{2,24}?(?:條款|政策|約定書|約定|注意事項|聲明|規約|須知|權益事項|告知事項|同意書))/g;
+  const AGREE_START_RE = /^(?:我|本人|申請人)?\s*(?:已閱讀並|已詳閱並)?\s*(?:同意|接受|agree|accept)/i;
+  const REFUSE_START_RE = /^(?:我|本人|申請人)?\s*(?:不同意|不接受|拒絕|disagree|decline)/i;
+  // 直接寫在頁面上的同意聲明：要提到個資、行銷或提供給他人，才當作需要摘要的內容
+  const STATEMENT_RE = /個人資料|個資|基本資料|本人資料|蒐集|處理|利用|第三人|第三方|行銷|揭露|提供/;
+  const STATEMENT_MIN = 40;
   const INLINE_MIN = 300; // 「我同意」按鈕附近的文字至少要這麼長，才當作條款全文
   const NAMED_MIN = 150; // 開頭就寫著文件名稱的區塊，門檻可以低一點
 
@@ -84,22 +89,78 @@
     return null;
   }
 
+  // 「我同意」選項：短的標籤（「同意」）或以同意開頭的長句（「我同意貴行…蒐集本人資料」）
+  function radioIsAgree(rb) {
+    const label = radioLabelText(rb).replace(/\s+/g, " ").trim();
+    if (!label || REFUSE_START_RE.test(label)) return false;
+    if (label.length <= 30) return AGREE_RE.test(label) && !REFUSE_RE.test(label);
+    return AGREE_START_RE.test(label);
+  }
+
+  // 同一組選項按鈕（我同意／我不同意）所在的那一行
+  function radioGroupRow(rb) {
+    const group = rb.name ? [...document.querySelectorAll(`input[type="radio"][name="${CSS.escape(rb.name)}"]`)] : [rb];
+    let node = rb.parentElement;
+    while (node && node !== document.body && !group.every((r) => node.contains(r))) node = node.parentElement;
+    return node && node !== document.body ? node : rb.parentElement;
+  }
+
+  // 緊接在這一行後面的說明文字，直到下一個表單欄位為止（例如「(未勾選則為不同意) 貴行可以將本人資料…」）
+  function textAfter(row) {
+    let out = "";
+    let node = row;
+    for (let up = 0; node && node !== document.body && up < 3; up++, node = node.parentElement) {
+      for (let sib = node.nextSibling, n = 0; sib && n < 6 && out.length < 5000; sib = sib.nextSibling, n++) {
+        if (sib.nodeType === Node.TEXT_NODE) {
+          out += sib.nodeValue;
+          continue;
+        }
+        if (sib.nodeType !== Node.ELEMENT_NODE) continue;
+        if (sib.matches("input, select, textarea, button") || sib.querySelector("input, select, textarea")) break;
+        out += "\n" + blockText(sib);
+      }
+      if (out.trim().length >= STATEMENT_MIN) break;
+    }
+    return out.replace(/[ \t]+/g, " ").trim();
+  }
+
+  // 同意的內容直接寫在頁面上、沒有另外的條款文件時，把這段聲明本身當作要分析的文件
+  function inlineStatement(cb) {
+    let row;
+    let own;
+    if (cb.type === "radio") {
+      row = radioGroupRow(cb);
+      own = radioLabelText(cb);
+    } else {
+      row = cb.closest("label") || cb.parentElement;
+      own = row.innerText || "";
+    }
+    if (!row || (row.innerText || "").length > 800) return null;
+    own = own.replace(/\s+/g, " ").trim();
+    if (own.length >= STATEMENT_MIN && STATEMENT_RE.test(own)) return { row, text: own };
+    const after = textAfter(row);
+    if (after.length >= STATEMENT_MIN && STATEMENT_RE.test(after)) return { row, text: after.slice(0, 5000) };
+    return null;
+  }
+
   function scan() {
     for (const cb of document.querySelectorAll('input[type="checkbox"], input[type="radio"]')) {
       if (tracked.has(cb)) continue;
-      let container;
-      if (cb.type === "radio") {
-        const label = radioLabelText(cb).trim();
-        if (!label || label.length > 30 || !AGREE_RE.test(label) || REFUSE_RE.test(label)) continue;
-        container = radioContainer(cb);
-      } else {
-        container = consentContainer(cb);
+      if (cb.type === "radio" && !radioIsAgree(cb)) continue;
+      const container = cb.type === "radio" ? radioContainer(cb) : consentContainer(cb);
+      if (container) {
+        const text = (container.innerText || "").replace(/\s+/g, " ").trim();
+        if (CONSENT_RE.test(text) && (DOC_RE.test(text) || container.querySelector("a[href]"))) {
+          track(cb, container, text);
+          continue;
+        }
       }
-      if (!container) continue;
-      const text = (container.innerText || "").replace(/\s+/g, " ").trim();
-      if (!CONSENT_RE.test(text)) continue;
-      if (!DOC_RE.test(text) && !container.querySelector("a[href]")) continue;
-      track(cb, container, text);
+      // 沒有提到條款文件：看看同意的內容是不是直接寫在旁邊
+      const st = inlineStatement(cb);
+      if (!st) continue;
+      const rowText = (st.row.innerText || "").replace(/\s+/g, " ").trim();
+      if (cb.type !== "radio" && !CONSENT_RE.test(rowText)) continue;
+      track(cb, st.row, (rowText || st.text).slice(0, 500), st.text);
     }
     scanButtons();
   }
@@ -174,8 +235,8 @@
     btn.addEventListener("click", () => record(state, true), true);
   }
 
-  function track(cb, container, consentText) {
-    const state = { kind: cb.type, cb, container, consentText, analysis: null, result: null, docTexts: {}, recorded: false, autoOpened: false };
+  function track(cb, container, consentText, statement = null) {
+    const state = { kind: cb.type, cb, container, consentText, statement, analysis: null, result: null, docTexts: {}, recorded: false, autoOpened: false };
     tracked.set(cb, state);
 
     const pill = makePill(state);
@@ -397,6 +458,10 @@
         const el = findInlineDoc(name, state.container);
         if (el) docs.push(inlineDocument(el, name));
       }
+    }
+    if (!docs.length && state.statement) {
+      docs.push({ url: `${pageUrl()}#consent-statement-${squash(state.statement).length}`, title: "頁面上的同意聲明",
+        text: state.statement });
     }
     return docs;
   }
