@@ -92,7 +92,7 @@ class Pipeline:
                                   doc_type_name=doc_type.name)
             runs.append([verify(a, f, text, limit, rule_answer=r)[0]
                          for a, f, r in zip(raw, fields, rule_answers)])
-        agreed = consensus(runs, fields)
+        agreed = consensus(runs, fields, text)
         # 重新定位共識答案的引文位置
         out = []
         for a in agreed:

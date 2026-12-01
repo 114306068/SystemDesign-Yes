@@ -83,3 +83,40 @@ def test_parse_ai_response_is_defensive():
     assert out["partners"].value == "甲公司、乙公司"
     missing = parse_response('{"fields": []}', fields)
     assert all(a.status == "undetermined" for a in missing)
+
+
+# ---------- AI 答案的寬鬆比對（仍然必須是原文） ----------
+
+PRIVACY = normalize("本公司將蒐集您的姓名、電話及電子郵件。\n本公司僅將您的資料提供予委外廠商。\n您得隨時請求刪除您的個人資料。")
+DATA = FieldSpec("data_collected", "蒐集的資料", "", "list")
+
+
+def test_quote_with_ellipsis_is_accepted_when_every_piece_is_in_text():
+    ans, start = verify(FieldAnswer("cancel_fee", "value", "新臺幣20元", quote="「辦理退票時…手續費新臺幣20元」"), FEE, TEXT, 80)
+    assert ans.status == "value" and start == 0
+
+
+def test_quote_with_ellipsis_is_rejected_when_a_piece_is_made_up():
+    ans, _ = verify(FieldAnswer("cancel_fee", "value", "新臺幣20元", quote="辦理退票時…手續費新臺幣20元整"), FEE, TEXT, 80)
+    assert ans.status == "undetermined"
+
+
+def test_consensus_numeric_field_compares_numbers_not_wording():
+    agreed = consensus([[FieldAnswer("cancel_fee", "value", "新臺幣20元")], [FieldAnswer("cancel_fee", "value", "每張20元")]], [FEE])
+    assert agreed[0].status == "value"
+
+
+def test_consensus_text_field_agrees_when_quotes_point_to_same_passage():
+    runs = [
+        [FieldAnswer("data_collected", "value", "姓名、電話、電子郵件", quote="蒐集您的姓名、電話及電子郵件")],
+        [FieldAnswer("data_collected", "value", "姓名、電話及電子郵件", quote="本公司將蒐集您的姓名")],
+    ]
+    assert consensus(runs, [DATA], PRIVACY)[0].status == "value"
+
+
+def test_consensus_text_field_disagrees_when_quotes_are_different_passages():
+    runs = [
+        [FieldAnswer("data_collected", "value", "姓名、電話", quote="蒐集您的姓名、電話及電子郵件")],
+        [FieldAnswer("data_collected", "value", "委外廠商", quote="提供予委外廠商")],
+    ]
+    assert consensus(runs, [DATA], PRIVACY)[0].status == "undetermined"

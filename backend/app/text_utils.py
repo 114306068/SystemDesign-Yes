@@ -74,6 +74,39 @@ def locate(quote: str, normalized: str) -> tuple[int, int] | None:
     return index_map[pos], index_map[pos + len(target) - 1] + 1
 
 
+_ELLIPSIS = re.compile(r"…+|\.{3,}|⋯+")
+_EDGE_MARKS = "「」『』\"'“”‘’()（）[]【】,，。.;；:："
+
+
+def locate_quote(quote: str, normalized: str, max_span: int = 300) -> tuple[int, int] | None:
+    """比 locate 寬鬆一點的引文定位：容許 AI 在引文前後加上引號，或用省略號跳過中間的字。
+
+    省略號隔開的每一段都必須逐字出現在原文、依序排列，而且整段不超過 max_span 個字，
+    所以仍然是原文中真實存在的內容。
+    """
+    span = locate(quote, normalized)
+    if span is not None:
+        return span
+    pieces = [p.strip(_EDGE_MARKS + " ") for p in _ELLIPSIS.split(quote or "")]
+    pieces = [p for p in pieces if compact(p)]
+    if not pieces:
+        return None
+    start = end = None
+    offset = 0
+    for piece in pieces:
+        found = locate(piece, normalized[offset:])
+        if found is None:
+            return None
+        s, e = found[0] + offset, found[1] + offset
+        if start is None:
+            start = s
+        end = e
+        offset = e
+    if end - start > max_span:
+        return None
+    return start, end
+
+
 _DIGITS = re.compile(r"\d+(?:[.,]\d+)*")
 
 
