@@ -36,7 +36,7 @@
       "doc_type": "membership",
       "expected": {
         "auto_renew": {"status": "yes"},
-        "termination": {"status": "value", "contains": ["終止"]},
+        "termination": {"status": "value", "contains": ["偽造"]},
         "dispute": {"status": "value", "contains": ["臺北地方法院"]}
       }
     },
@@ -55,7 +55,7 @@
       "doc_type": "membership",
       "expected": {
         "auto_renew": {"status": "yes"},
-        "termination": {"status": "value", "contains": ["終止"]},
+        "termination": {"status": "value", "contains": ["詐欺"]},
         "dispute": {"status": "value", "contains": ["臺北地方法院"]}
       }
     },
@@ -104,7 +104,7 @@
       "doc_type": "membership",
       "expected": {
         "auto_renew": {"status": "yes"},
-        "termination": {"status": "value", "contains": ["終止"]},
+        "termination": {"status": "value", "contains": ["違反"]},
         "dispute": {"status": "value", "contains": ["新北地方法院"]}
       }
     },
