@@ -74,6 +74,23 @@ uvicorn app.main:app --reload
 
 改用 MySQL：`pip install pymysql`，再設定 `DATABASE_URL=mysql+pymysql://使用者:密碼@localhost/consent`。
 
+## 部署到雲端（Render）
+
+repo 根目錄的 `render.yaml` 已經寫好設定，適合課堂展示（免費方案）。
+
+1. 到 [Render](https://render.com) 用 GitHub 帳號登入。
+2. 選 **New → Blueprint**，選這個 repo 和要部署的分支，按 **Apply**。Render 會依 `render.yaml` 安裝套件並啟動後端。
+3. 部署完成後會得到一個網址，例如 `https://consent-ten-seconds.onrender.com`。打開 `/api/health` 看到 `{"ok":true,...}` 就成功了。
+4. **管理後台權杖**：到服務的 **Environment** 頁面查看自動產生的 `ADMIN_TOKEN`（公開網址不使用預設的 `admin-demo`）。
+5. **AI 分析（選填）**：在 **Environment** 填入 `ANTHROPIC_API_KEY`。網址是公開的，任何人都能呼叫分析 API，建議先在 Anthropic Console 設定每月花費上限，展示結束後再把金鑰移除。
+6. **擴充功能**：點擴充功能圖示 →「設定」分頁，把「後端伺服器網址」改成 Render 給的網址，按「儲存設定」。
+
+免費方案的限制：
+
+- 閒置約 15 分鐘會休眠，下一次請求要等幾十秒喚醒。展示前先打開一次網址把服務叫醒。
+- 資料存在 SQLite 檔案，**休眠、重新啟動或重新部署後會清空**，示範資料會自動重建，但分析快取、錯誤回報、同步的同意紀錄都會消失。要長期保留資料，請改接雲端 MySQL 並設定 `DATABASE_URL`。
+- push 到部署的分支後會自動重新部署。
+
 ## 怎麼降低 AI 出錯
 
 免責聲明擋不住錯誤，所以系統的設計是讓錯誤**很少、看得出來、影響有限**：
