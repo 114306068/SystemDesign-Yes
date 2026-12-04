@@ -35,7 +35,7 @@ uvicorn app.main:app --reload
 3. 按「載入未封裝項目」，選擇專案裡的 `extension` 資料夾
 4. 打開 http://localhost:8000/demo/ ，進入任一情境，勾選「我同意」
 
-後端網址預設是 `http://localhost:8000`，可以在擴充功能的「設定」分頁修改。
+擴充功能預設連到雲端版後端 `https://consent-ten-seconds-i472.onrender.com`。在本機開發時，到擴充功能的「設定」分頁把後端網址改成 `http://localhost:8000`。
 
 ## 展示流程建議
 
@@ -83,7 +83,7 @@ repo 根目錄的 `render.yaml` 已經寫好設定，適合課堂展示（免費
 3. 部署完成後會得到一個網址，例如 `https://consent-ten-seconds.onrender.com`。打開 `/api/health` 看到 `{"ok":true,...}` 就成功了。
 4. **管理後台權杖**：到服務的 **Environment** 頁面查看自動產生的 `ADMIN_TOKEN`（公開網址不使用預設的 `admin-demo`）。
 5. **AI 分析（選填）**：在 **Environment** 填入 `ANTHROPIC_API_KEY`。網址是公開的，任何人都能呼叫分析 API，建議先在 Anthropic Console 設定每月花費上限，展示結束後再把金鑰移除。
-6. **擴充功能**：點擴充功能圖示 →「設定」分頁，把「後端伺服器網址」改成 Render 給的網址，按「儲存設定」。
+6. **擴充功能**：預設已經連到 `https://consent-ten-seconds-i472.onrender.com`。如果 Render 給的網址不同，改 `extension/background.js` 的 `serverUrl`，或在擴充功能的「設定」分頁修改。
 
 免費方案的限制：
 

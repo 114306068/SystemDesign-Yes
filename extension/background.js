@@ -6,7 +6,8 @@
  * - 每天檢查使用者同意過的條款是否改版
  */
 const DEFAULT_SETTINGS = {
-  serverUrl: "http://localhost:8000",
+  // 預設連到雲端（Render）；本機開發時到擴充功能的「設定」改成 http://localhost:8000
+  serverUrl: "https://consent-ten-seconds-i472.onrender.com",
   recordMode: "auto", // auto：自動記錄＋可復原；ask：每次詢問；off：不記錄
   disabledSites: [],
   syncEnabled: false,
