@@ -67,6 +67,7 @@ uvicorn app.main:app --reload
 export ANTHROPIC_API_KEY=你的金鑰          # Windows PowerShell：$env:ANTHROPIC_API_KEY="..."
 export ANTHROPIC_MODEL=claude-haiku-5-5    # 選填，預設值
 export CONSENSUS_RUNS=2                    # 每份條款分析幾次取共識，預設 2
+export ANTHROPIC_EFFORT=low                # AI 思考程度 low／medium／high，預設 low（較快）
 uvicorn app.main:app --reload
 ```
 
@@ -101,7 +102,7 @@ repo 根目錄的 `render.yaml` 已經寫好設定，適合課堂展示（免費
 | | 每個答案都要附原文引文，程式檢查引文是否**逐字**存在於條款中 | `verifier.py` |
 | | 答案中的每個數字都必須出現在引文裡，擋掉捏造的金額與期限 | `verifier.py` |
 | | 金額、期限另外用規則抓一次，和 AI 不一致就不顯示 | `verifier.py`、`analyzers/rules.py` |
-| 讓 AI 知道自己不確定 | 同一份條款分析多次，答案不一致的欄位顯示「無法判斷，請看原文」 | `verifier.consensus` |
+| 讓 AI 知道自己不確定 | 同一份條款同時分析多次，答案互相矛盾的欄位顯示「無法判斷，請看原文」；其中一次和規則一致，或只是另一次漏看（是／否題除外），仍採用已通過原文驗證的答案 | `verifier.consensus` |
 | 人力只花在需要的地方 | 管理後台只列出「無法判斷」與「有人回報」的欄位，依使用次數排序 | `/admin/api/queue` |
 | | 快取：審核一次，所有使用者受惠 | `pipeline.py` |
 | | 條款改版時，引文一字未改的人工確認結果直接沿用 | `pipeline._carry_over_confirmed` |

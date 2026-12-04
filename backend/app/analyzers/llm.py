@@ -66,11 +66,12 @@ def parse_response(raw: str, fields: list[FieldSpec]) -> list[FieldAnswer]:
 
 
 class ClaudeAnalyzer:
-    def __init__(self, api_key: str, model: str):
+    def __init__(self, api_key: str, model: str, effort: str | None = "low"):
         import anthropic
 
         self.client = anthropic.Anthropic(api_key=api_key)
         self.model = model
+        self.effort = effort
         self.name = f"llm:{model}"
 
     def analyze(self, text: str, doc_type: str, fields: list[FieldSpec], doc_type_name: str = "") -> list[FieldAnswer]:
@@ -79,6 +80,8 @@ class ClaudeAnalyzer:
             # 新版模型會先思考再回答，思考也算在 max_tokens 內，要留夠空間，否則 JSON 會被截斷。
             # 注意：新版模型不接受 temperature 等取樣參數（會回傳 400），不要加。
             max_tokens=16000,
+            # 摘錄工作不需要長時間思考；effort 越低回應越快
+            **({"output_config": {"effort": self.effort}} if self.effort else {}),
             system=SYSTEM_PROMPT,
             messages=[{"role": "user", "content": build_prompt(text, doc_type_name or doc_type, fields)}],
         )

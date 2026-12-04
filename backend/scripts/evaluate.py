@@ -27,7 +27,8 @@ from app.classifier import classify  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.seed import DOC_TYPES  # noqa: E402
 from app.text_utils import html_to_text, normalize, numbers_in  # noqa: E402
-from app.verifier import consensus, verify  # noqa: E402
+from app.pipeline import run_ai_consensus  # noqa: E402
+from app.verifier import verify  # noqa: E402
 
 GOLD = ROOT / "tests" / "goldset"
 DEMO = ROOT / "app" / "demo" / "terms"
@@ -72,7 +73,7 @@ def main():
             sys.exit("請先設定 ANTHROPIC_API_KEY")
         from app.analyzers.llm import ClaudeAnalyzer
 
-        ai = ClaudeAnalyzer(settings.anthropic_api_key, settings.anthropic_model)
+        ai = ClaudeAnalyzer(settings.anthropic_api_key, settings.anthropic_model, settings.anthropic_effort)
 
     gold = json.loads((GOLD / "goldset.json").read_text(encoding="utf-8"))
     tally = defaultdict(lambda: defaultdict(int))
@@ -89,12 +90,8 @@ def main():
         if ai is None:
             answers = [verify(a, f, text, settings.max_quote_chars)[0] for a, f in zip(rule_answers, fields)]
         else:
-            runs = []
-            for _ in range(max(1, settings.consensus_runs)):
-                raw_answers = ai.analyze(text, doc["doc_type"], fields, doc_type_name=NAMES[doc["doc_type"]])
-                runs.append([verify(a, f, text, settings.max_quote_chars, rule_answer=r)[0]
-                             for a, f, r in zip(raw_answers, fields, rule_answers)])
-            answers = consensus(runs, fields)
+            # 和網站用同一套流程：同時分析數次、驗證、取共識
+            answers = run_ai_consensus(ai, text, doc["doc_type"], NAMES[doc["doc_type"]], fields, rule_answers, settings)
         for ans, f in zip(answers, fields):
             expected = doc["expected"].get(f.key)
             if expected is None:

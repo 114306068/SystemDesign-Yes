@@ -12,6 +12,8 @@ class Settings:
     # 有設定 ANTHROPIC_API_KEY 才會使用 AI 分析，否則只用規則式分析。
     anthropic_api_key: str | None = os.getenv("ANTHROPIC_API_KEY") or None
     anthropic_model: str = os.getenv("ANTHROPIC_MODEL", "claude-haiku-5-5")
+    # AI 思考的程度（low／medium／high）。摘錄條款內容不需要深入推理，用 low 比較快也比較便宜。
+    anthropic_effort: str = os.getenv("ANTHROPIC_EFFORT", "low")
 
     # 同一份條款請 AI 分析幾次；答案不一致的欄位會標成「無法判斷」。
     consensus_runs: int = int(os.getenv("CONSENSUS_RUNS", "2"))

@@ -124,6 +124,46 @@ def test_consensus_text_field_disagrees_when_quotes_are_different_passages():
     assert consensus(runs, [DATA], PRIVACY)[0].status == "undetermined"
 
 
+def test_consensus_text_field_agrees_when_quotes_are_different_parts_of_same_sentence():
+    runs = [
+        [FieldAnswer("data_collected", "value", "姓名", quote="本公司將蒐集您的姓名")],
+        [FieldAnswer("data_collected", "value", "電話、電子郵件", quote="電話及電子郵件")],
+    ]
+    assert consensus(runs, [DATA], PRIVACY)[0].status == "value"
+
+
+def test_consensus_takes_grounded_answer_when_other_run_missed_it():
+    runs = [
+        [FieldAnswer("data_collected", "value", "姓名、電話", quote="蒐集您的姓名、電話及電子郵件")],
+        [FieldAnswer("data_collected", "not_mentioned")],
+    ]
+    assert consensus(runs, [DATA], PRIVACY)[0].value == "姓名、電話"
+
+
+REFUSE = FieldSpec("can_refuse", "可否拒絕", "", "yesno")
+
+
+def test_consensus_yesno_missed_once_stays_undetermined_without_rule_support():
+    # 是／否題方向錯了代價很高：只有一次答「是」、另一次沒找到，又沒有規則印證，仍不回答
+    runs = [[FieldAnswer("can_refuse", "yes", quote="您得隨時請求刪除")], [FieldAnswer("can_refuse", "not_mentioned")]]
+    assert consensus(runs, [REFUSE], PRIVACY)[0].status == "undetermined"
+
+
+def test_consensus_uses_run_that_rules_confirm():
+    runs = [
+        [FieldAnswer("cancel_fee", "value", "新臺幣20元", quote="每張車票酌收手續費新臺幣20元")],
+        [FieldAnswer("cancel_fee", "value", "30分鐘", quote="列車出發前30分鐘內")],
+    ]
+    rule = [FieldAnswer("cancel_fee", "value", "新臺幣20元", quote="每張車票酌收手續費新臺幣20元")]
+    agreed = consensus(runs, [FEE], TEXT, rule_answers=rule)
+    assert agreed[0].status == "value" and "20" in agreed[0].value
+
+
+def test_consensus_opposite_yesno_answers_stay_undetermined_without_rule():
+    runs = [[FieldAnswer("can_refuse", "yes", quote="您得隨時請求刪除")], [FieldAnswer("can_refuse", "no", quote="您得隨時請求刪除")]]
+    assert consensus(runs, [REFUSE], PRIVACY)[0].status == "undetermined"
+
+
 # ---------- 必要／選擇性同意的判斷 ----------
 
 from app.analyzers.rules import detect_requirement, infer_requirement_from_documents  # noqa: E402

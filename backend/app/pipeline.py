@@ -5,6 +5,7 @@
 快取命中時不會呼叫 AI。條款改版時，舊版本標為過期；
 已經人工確認的欄位，如果引文在新版仍一字不差地存在，就沿用確認結果。
 """
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlsplit
@@ -70,6 +71,25 @@ def field_specs(db: Session, doc_type_key: str) -> list[FieldSpec]:
     return [FieldSpec(r.key, r.label, r.question, r.kind, r.numeric) for r in rows]
 
 
+def run_ai_consensus(ai, text: str, doc_type_key: str, doc_type_name: str, fields: list[FieldSpec],
+                     rule_answers: list[FieldAnswer], settings: Settings) -> list[FieldAnswer]:
+    """請 AI 分析數次（同時發出，不必排隊等），逐一驗證後取共識。"""
+    limit = settings.max_quote_chars
+    n = max(1, settings.consensus_runs)
+
+    def one_run(_):
+        raw = ai.analyze(text[: settings.max_analysis_chars], doc_type_key, fields, doc_type_name=doc_type_name)
+        return [verify(a, f, text, limit, rule_answer=r)[0] for a, f, r in zip(raw, fields, rule_answers)]
+
+    if n == 1:
+        runs = [one_run(0)]
+    else:
+        with ThreadPoolExecutor(max_workers=n) as pool:
+            runs = list(pool.map(one_run, range(n)))
+    verified_rules = [verify(r, f, text, limit)[0] for r, f in zip(rule_answers, fields)]
+    return consensus(runs, fields, text, rule_answers=verified_rules)
+
+
 class Pipeline:
     def __init__(self, settings: Settings, ai_analyzer=None):
         self.settings = settings
@@ -86,13 +106,7 @@ class Pipeline:
             verified = [verify(a, f, text, limit) for a, f in zip(rule_answers, fields)]
             return verified, "rules"
 
-        runs = []
-        for _ in range(max(1, self.settings.consensus_runs)):
-            raw = self.ai.analyze(text[: self.settings.max_analysis_chars], doc_type.key, fields,
-                                  doc_type_name=doc_type.name)
-            runs.append([verify(a, f, text, limit, rule_answer=r)[0]
-                         for a, f, r in zip(raw, fields, rule_answers)])
-        agreed = consensus(runs, fields, text)
+        agreed = run_ai_consensus(self.ai, text, doc_type.key, doc_type.name, fields, rule_answers, self.settings)
         # 重新定位共識答案的引文位置
         out = []
         for a in agreed:

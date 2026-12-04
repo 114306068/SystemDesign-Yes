@@ -49,14 +49,43 @@ def test_cache_hit_does_not_call_ai():
     assert field(second["documents"][0], "cancel_fee")["confidence"] == "ai"
 
 
-def test_ai_disagreement_becomes_undetermined():
+def test_ai_missed_once_but_answer_is_grounded_and_matches_rules():
+    # 第二次漏看，但第一次的答案引文對得上原文、也和規則抓到的 20 元一致：採用，不必標成無法判斷
     ai = FakeAI([
         {"cancel_fee": {"status": "value", "value": "新臺幣20元", "quote": "每張車票酌收手續費新臺幣20元"}},
         {"cancel_fee": {"status": "not_mentioned"}},
     ])
     client = make_client(ai=ai, consensus_runs=2)
     data = analyze(client, [demo_doc("rail-refund.html")])
+    fee = field(data["documents"][0], "cancel_fee")
+    assert fee["status"] == "value" and "20" in fee["value"]
+
+
+def test_ai_conflicting_answers_still_undetermined():
+    # 兩次給出不同的金額，規則也無法印證其中之一：仍然標成無法判斷
+    ai = FakeAI([
+        {"cancel_fee": {"status": "value", "value": "30分鐘", "quote": "列車出發前30分鐘"}},
+        {"cancel_fee": {"status": "value", "value": "1日", "quote": "1日"}},
+    ])
+    client = make_client(ai=ai, consensus_runs=2)
+    data = analyze(client, [demo_doc("rail-refund.html")])
     assert field(data["documents"][0], "cancel_fee")["status"] == "undetermined"
+
+
+def test_consensus_runs_are_sent_concurrently():
+    import time
+
+    class SlowAI(FakeAI):
+        def analyze(self, *args, **kwargs):
+            time.sleep(0.4)
+            return super().analyze(*args, **kwargs)
+
+    ai = SlowAI([{"cancel_fee": {"status": "value", "value": "新臺幣20元", "quote": "每張車票酌收手續費新臺幣20元"}}])
+    client = make_client(ai=ai, consensus_runs=3)
+    start = time.perf_counter()
+    analyze(client, [demo_doc("rail-refund.html")])
+    assert ai.calls == 3
+    assert time.perf_counter() - start < 1.0  # 排隊跑要 1.2 秒以上
 
 
 def test_ai_hallucinated_quote_is_hidden():

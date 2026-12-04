@@ -90,7 +90,7 @@ def _default_ai(settings: Settings):
         return None
     from .analyzers.llm import ClaudeAnalyzer
 
-    return ClaudeAnalyzer(settings.anthropic_api_key, settings.anthropic_model)
+    return ClaudeAnalyzer(settings.anthropic_api_key, settings.anthropic_model, settings.anthropic_effort)
 
 
 def create_app(settings: Settings = default_settings, ai_analyzer="auto") -> FastAPI:
