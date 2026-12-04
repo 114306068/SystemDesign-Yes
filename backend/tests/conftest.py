@@ -41,14 +41,18 @@ class FakeAI:
     name = "llm:fake"
 
     def __init__(self, runs):
+        import threading
+
         self.runs = list(runs)
         self.calls = 0
+        self._lock = threading.Lock()  # 多次分析會同時發出
 
     def analyze(self, text, doc_type, fields, doc_type_name=""):
         from app.analyzers.base import FieldAnswer
 
-        answers = self.runs[min(self.calls, len(self.runs) - 1)]
-        self.calls += 1
+        with self._lock:
+            answers = self.runs[min(self.calls, len(self.runs) - 1)]
+            self.calls += 1
         out = []
         for f in fields:
             a = answers.get(f.key, {"status": "not_mentioned"})

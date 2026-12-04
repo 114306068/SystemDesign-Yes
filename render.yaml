@@ -1,0 +1,26 @@
+# Render 部署設定（Blueprint）
+# 在 Render 後台選 New → Blueprint，連到這個 GitHub repo，就會依這個檔案建立服務。
+# 課堂展示用免費方案：閒置約 15 分鐘會休眠，休眠或重新部署後 SQLite 資料會清空（重新啟動時自動建立示範資料）。
+services:
+  - type: web
+    name: consent-ten-seconds
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      # 管理後台權杖：公開網址不能用預設的 admin-demo，由 Render 自動產生亂數，在後台 Environment 頁面查看
+      - key: ADMIN_TOKEN
+        generateValue: true
+      - key: APP_TIMEZONE
+        value: Asia/Taipei
+      # 選填：要用 AI 分析時，到 Render 後台自己填入金鑰（不會寫進 repo）
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: CONSENSUS_RUNS
+        value: "2"

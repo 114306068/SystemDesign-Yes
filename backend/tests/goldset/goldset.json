@@ -36,7 +36,7 @@
       "doc_type": "membership",
       "expected": {
         "auto_renew": {"status": "yes"},
-        "termination": {"status": "value", "contains": ["終止"]},
+        "termination": {"status": "value", "contains": ["偽造"]},
         "dispute": {"status": "value", "contains": ["臺北地方法院"]}
       }
     },
@@ -55,7 +55,7 @@
       "doc_type": "membership",
       "expected": {
         "auto_renew": {"status": "yes"},
-        "termination": {"status": "value", "contains": ["終止"]},
+        "termination": {"status": "value", "contains": ["詐欺"]},
         "dispute": {"status": "value", "contains": ["臺北地方法院"]}
       }
     },
@@ -104,8 +104,53 @@
       "doc_type": "membership",
       "expected": {
         "auto_renew": {"status": "yes"},
-        "termination": {"status": "value", "contains": ["終止"]},
+        "termination": {"status": "value", "contains": ["違反"]},
         "dispute": {"status": "value", "contains": ["新北地方法院"]}
+      }
+    },
+    {
+      "file": "airline-refund.txt",
+      "doc_type": "transaction",
+      "expected": {
+        "can_cancel": {"status": "yes"},
+        "cancel_deadline": {"status": "value", "digits": ["72"]},
+        "cancel_fee": {"status": "value", "digits": ["800"]},
+        "cancel_exceptions": {"status": "value", "contains": ["航班取消"]}
+      }
+    },
+    {
+      "file": "course-refund.txt",
+      "doc_type": "transaction",
+      "expected": {
+        "can_cancel": {"status": "yes"},
+        "cancel_exceptions": {"status": "value", "contains": ["停辦課程"]}
+      }
+    },
+    {
+      "file": "ecommerce-return.txt",
+      "doc_type": "transaction",
+      "expected": {
+        "can_cancel": {"status": "yes"},
+        "cancel_deadline": {"status": "value", "digits": ["7"]},
+        "cancel_exceptions": {"status": "not_mentioned"}
+      }
+    },
+    {
+      "file": "cloud-privacy.txt",
+      "doc_type": "privacy",
+      "expected": {
+        "data_collected": {"status": "value", "contains": ["電子郵件"]},
+        "retention": {"status": "value", "digits": ["90"]},
+        "cross_border": {"status": "yes"}
+      }
+    },
+    {
+      "file": "clinic-privacy.txt",
+      "doc_type": "privacy",
+      "expected": {
+        "data_collected": {"status": "value", "contains": ["病歷"]},
+        "retention": {"status": "value", "digits": ["7"]},
+        "cross_border": {"status": "no"}
       }
     }
   ]

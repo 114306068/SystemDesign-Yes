@@ -18,10 +18,11 @@ SYSTEM_PROMPT = """你是條款摘錄助手。你只能根據使用者提供的�
 - "undetermined"：條款有提到但寫得模糊、互相矛盾，無法確定
 
 規則：
-1. status 為 yes、no、value 時，必須提供 quote：從原文逐字複製的連續片段，不超過 80 個字，不可改寫、不可合併多段。
-2. value 欄位用條款裡的原始數字與用語，不要換算，不要加上原文沒有的數字。
-3. 不確定就回答 undetermined，寧可少說，也不要猜。
-4. 只輸出 JSON，不要有其他文字。"""
+1. status 為 yes、no、value 時，必須提供 quote：從原文逐字複製的一段連續文字，不超過 80 個字，不可改寫、不可合併多段、不可使用省略號。
+2. value 欄位用條款裡的原始數字與用語，不要換算，不要加上原文沒有的數字；盡量簡短（30 字以內），名單用「、」分隔。
+3. 條款有寫清楚就直接回答 yes、no 或 value，不需要條款用和問題一模一樣的字眼；可以從同一段文字直接讀出的意思也算寫清楚。
+4. 只有在條款寫法模糊或前後矛盾時才回答 undetermined；條款完全沒寫才回答 not_mentioned。不要猜測條款沒寫的內容。
+5. 只輸出 JSON，不要有其他文字。"""
 
 
 def build_prompt(text: str, doc_type_name: str, fields: list[FieldSpec]) -> str:
@@ -65,19 +66,28 @@ def parse_response(raw: str, fields: list[FieldSpec]) -> list[FieldAnswer]:
 
 
 class ClaudeAnalyzer:
-    def __init__(self, api_key: str, model: str):
+    def __init__(self, api_key: str, model: str, effort: str | None = "low"):
         import anthropic
 
         self.client = anthropic.Anthropic(api_key=api_key)
         self.model = model
+        self.effort = effort
         self.name = f"llm:{model}"
 
     def analyze(self, text: str, doc_type: str, fields: list[FieldSpec], doc_type_name: str = "") -> list[FieldAnswer]:
         message = self.client.messages.create(
             model=self.model,
-            max_tokens=2000,
+            # 新版模型會先思考再回答，思考也算在 max_tokens 內，要留夠空間，否則 JSON 會被截斷。
+            # 注意：新版模型不接受 temperature 等取樣參數（會回傳 400），不要加。
+            max_tokens=16000,
+            # 摘錄工作不需要長時間思考；effort 越低回應越快
+            **({"output_config": {"effort": self.effort}} if self.effort else {}),
             system=SYSTEM_PROMPT,
             messages=[{"role": "user", "content": build_prompt(text, doc_type_name or doc_type, fields)}],
         )
+        if message.stop_reason == "refusal":
+            raise RuntimeError("AI 拒絕分析這份文件")
+        if message.stop_reason == "max_tokens":
+            raise RuntimeError("AI 回應太長被截斷")
         raw = "".join(block.text for block in message.content if getattr(block, "type", "") == "text")
         return parse_response(raw, fields)

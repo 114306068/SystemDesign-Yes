@@ -119,11 +119,18 @@ class RuleAnalyzer:
             return FieldAnswer("cancel_fee", "value", value="免收", quote=_window(free[0], free[1].span()))
         return None
 
+    # 業者端取消活動（「取消演出」「航班取消」「停辦課程」）；不含消費者自己「取消訂單」
+    _EVENT_CANCEL = (
+        r"(?:取消|停辦|停止|延期)\s*(?:演出|活動|課程|航班|班次|場次|表演|比賽)"
+        r"|(?:演出|活動|課程|航班|班次|場次|表演|比賽)\s*(?:取消|停辦|延期)"
+    )
+
     def _f_cancel_exceptions(self, sents):
         s, m = _find(
             sents,
-            r"颱風|天災|不可抗力|停駛|取消|延誤|地震",
-            r"(?:颱風|天災|不可抗力|停駛|延誤|地震)[^。；]{0,40}(?:免收|免付|全額|不收|另行)",
+            r"颱風|天災|不可抗力|停駛|取消|延誤|地震|停辦|延期",
+            r"(?:颱風|天災|不可抗力|停駛|延誤|地震|" + self._EVENT_CANCEL + r")"
+            r"[^。；]{0,40}(?:免收|免付|全額|不收|另行)",
         )
         if s:
             return FieldAnswer("cancel_exceptions", "value", value=_text_value(s),
@@ -135,7 +142,7 @@ class RuleAnalyzer:
     _DATA_WORDS = [
         "姓名", "身分證", "出生年月日", "生日", "性別", "電話", "手機", "地址", "電子郵件", "Email",
         "信用卡", "帳戶", "消費紀錄", "交易紀錄", "位置", "IP", "Cookie", "裝置", "職業", "財務",
-        "護照", "乘車紀錄", "瀏覽紀錄",
+        "護照", "乘車紀錄", "瀏覽紀錄", "病歷", "健康", "生物特徵",
     ]
 
     def _f_data_collected(self, sents):
@@ -181,11 +188,23 @@ class RuleAnalyzer:
             return FieldAnswer("retention", "value", value=m.group(0), quote=_window(s, m.span()))
         return None
 
+    _ABROAD = r"境外|國外|海外|跨境|國際傳輸|其他國家"
+    _COUNTRIES = (
+        r"日本|美國|新加坡|香港|澳門|中國|大陸|韓國|南韓|歐盟|歐洲|愛爾蘭|德國|英國|法國|荷蘭|"
+        r"澳洲|加拿大|印度|越南|泰國|馬來西亞|菲律賓|印尼"
+    )
+    # 「伺服器位於日本」「資料儲存於位於新加坡的資料中心」這類直接寫地點的說法
+    _STORED_AT = r"(?:伺服器|主機|資料中心|雲端|資料|個人資料)[^。；]{0,15}(?:位於|設於|存放於|儲存於|傳輸至|傳送至)"
+
     def _f_cross_border(self, sents):
-        s, m = _find(sents, r"境外|國外|海外|跨境|國際傳輸|其他國家", r"(?:不會|不得|未)[^。；]{0,15}(?:境外|國外|海外|跨境)")
+        s, m = _find(sents, self._ABROAD + "|" + self._COUNTRIES,
+                     r"(?:不會|不得|未)[^。；]{0,15}(?:" + self._ABROAD + "|" + self._COUNTRIES + ")")
         if s:
             return FieldAnswer("cross_border", "no", quote=_window(s, m.span()))
-        s, m = _find(sents, r"境外|國外|海外|跨境|國際傳輸|其他國家", r"境外|國外|海外|跨境|國際傳輸|其他國家")
+        s, m = _find(sents, self._ABROAD, self._ABROAD)
+        if s:
+            return FieldAnswer("cross_border", "yes", quote=_window(s, m.span()))
+        s, m = _find(sents, self._COUNTRIES, self._STORED_AT + r"[^。；]{0,10}?(?:" + self._COUNTRIES + ")")
         if s:
             return FieldAnswer("cross_border", "yes", quote=_window(s, m.span()))
         return None
@@ -273,13 +292,53 @@ class RuleAnalyzer:
         return None
 
 
-def detect_requirement(consent_text: str, dom_required: bool | None) -> tuple[str, str]:
-    """判斷一個勾選是「必要同意」還是「選擇性同意」。回傳 (requirement, 理由)。"""
+_OPTIONAL_TEXT = re.compile(
+    r"選擇性|非必要|非必填|選填|可不勾選?|得不勾選|不勾選?亦可|不影響[^。]{0,10}(?:申請|服務|購買|使用|交易|權益)|自由選擇|自行決定"
+)
+_REQUIRED_TEXT = re.compile(r"必要|必須|必填|必選|須同意|需同意|始得|才能|方可|始可|方能|否則無法|否則將無法")
+# 行銷、訂閱類的勾選通常可以不勾（只作為推測）
+_MARKETING_TEXT = re.compile(r"電子報|訂閱|優惠(?:訊息|資訊|通知)|行銷|廣告|推播|活動(?:訊息|資訊)|願意(?:收到|接收)|我想(?:收到|接收)|共同行銷")
+
+
+def detect_requirement(consent_text: str, dom_required: bool | None, signals: dict | None = None) -> tuple[str, str, bool]:
+    """判斷一個勾選是「必要同意」還是「選擇性同意」。
+
+    回傳 (requirement, 理由, 是否為推測)。依可靠程度由高到低檢查：
+    1. 勾選文字明寫（選擇性／必須同意）
+    2. 網頁行為：設為必填、勾選後「下一步」才能按、只有「我同意」按鈕才能繼續
+    3. 網頁提供「我不同意」選項
+    4. 推測：行銷、訂閱類的勾選
+    文件內容的推測（條款寫明可拒絕、服務條款通常必要）在 API 層處理，因為要先分析完文件。
+    """
     t = consent_text or ""
-    if re.search(r"選擇性|非必要|可不勾選|得不勾選|不影響[^。]{0,10}(?:申請|服務|購買|使用)|自由選擇", t):
-        return "optional", "勾選文字說明為選擇性同意"
-    if re.search(r"必要|必須|須同意|始得|才能|方可|始可", t):
-        return "required", "勾選文字說明須同意才能繼續"
-    if dom_required:
-        return "required", "網頁將此勾選設為必填"
-    return "unknown", "網頁沒有說明是否可以不勾"
+    signals = signals or {}
+    if _OPTIONAL_TEXT.search(t):
+        return "optional", "勾選文字說明為選擇性同意", False
+    if _REQUIRED_TEXT.search(t) or re.match(r"^\s*[*＊]", t):
+        return "required", "勾選文字說明須同意才能繼續", False
+    if dom_required or signals.get("required"):
+        return "required", "網頁將此勾選設為必填", False
+    if signals.get("unlocks_submit"):
+        return "required", "勾選之前，網頁的送出按鈕無法按", False
+    if signals.get("gate_button"):
+        return "required", "這個畫面只有「我同意」按鈕可以繼續", False
+    if signals.get("has_decline_option"):
+        return "optional", "網頁提供「我不同意」的選項", False
+    if _MARKETING_TEXT.search(t):
+        return "optional", "行銷、訂閱類的同意通常可以不勾", True
+    return "unknown", "網頁沒有說明是否可以不勾", False
+
+
+def infer_requirement_from_documents(documents: list[dict]) -> tuple[str, str, bool] | None:
+    """勾選文字和網頁都沒說明時，從條款內容推測。"""
+    fields = [f for d in documents for f in d.get("fields", [])]
+    if any(f["key"] == "can_refuse" and f["status"] == "yes" for f in fields):
+        return "optional", "條款寫明不同意不影響主要服務", False
+    if any(f["key"] == "can_refuse" and f["status"] == "no" for f in fields):
+        return "required", "條款寫明須同意才能使用服務", False
+    types = {d.get("doc_type") for d in documents if d.get("doc_type")}
+    if types and types <= {"joint_marketing"}:
+        return "optional", "共同行銷的同意通常可以不勾", True
+    if types and types & {"transaction", "membership", "privacy"} and "joint_marketing" not in types:
+        return "required", "服務條款、交易條款或個資告知通常是使用服務的前提", True
+    return None

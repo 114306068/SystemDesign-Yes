@@ -36,7 +36,7 @@ DOC_TYPES = [
         "keywords": ["共同行銷", "交互運用", "共享成員", "行銷", "推廣"],
         "fields": [
             ("partners", "分享對象企業", "資料會分享給哪些公司？", "list", False),
-            ("can_refuse", "可否拒絕", "不同意會不會影響主要服務？", "yesno", False),
+            ("can_refuse", "可否拒絕", "可以不同意，而且不影響主要服務嗎？（可以不同意且不影響回答 yes；不同意會失去服務或優惠回答 no）", "yesno", False),
             ("withdraw_method", "撤回方式", "之後想撤回，要怎麼做？", "text", False),
             ("benefits", "同意的好處", "條款提到同意後可以得到什麼？", "text", False),
         ],

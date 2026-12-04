@@ -35,7 +35,7 @@ uvicorn app.main:app --reload
 3. 按「載入未封裝項目」，選擇專案裡的 `extension` 資料夾
 4. 打開 http://localhost:8000/demo/ ，進入任一情境，勾選「我同意」
 
-後端網址預設是 `http://localhost:8000`，可以在擴充功能的「設定」分頁修改。
+擴充功能預設連到雲端版後端 `https://consent-ten-seconds-i472.onrender.com`。在本機開發時，到擴充功能的「設定」分頁把後端網址改成 `http://localhost:8000`。
 
 ## 展示流程建議
 
@@ -67,12 +67,30 @@ uvicorn app.main:app --reload
 export ANTHROPIC_API_KEY=你的金鑰          # Windows PowerShell：$env:ANTHROPIC_API_KEY="..."
 export ANTHROPIC_MODEL=claude-haiku-5-5    # 選填，預設值
 export CONSENSUS_RUNS=2                    # 每份條款分析幾次取共識，預設 2
+export ANTHROPIC_EFFORT=low                # AI 思考程度 low／medium／high，預設 low（較快）
 uvicorn app.main:app --reload
 ```
 
 其他環境變數：`DATABASE_URL`（預設 `sqlite:///./consent.db`）、`ADMIN_TOKEN`（預設 `admin-demo`）、`APP_TIMEZONE`（預設 `Asia/Taipei`）、`MAX_QUOTE_CHARS`（引文最多保存幾個字，預設 80）。
 
 改用 MySQL：`pip install pymysql`，再設定 `DATABASE_URL=mysql+pymysql://使用者:密碼@localhost/consent`。
+
+## 部署到雲端（Render）
+
+repo 根目錄的 `render.yaml` 已經寫好設定，適合課堂展示（免費方案）。
+
+1. 到 [Render](https://render.com) 用 GitHub 帳號登入。
+2. 選 **New → Blueprint**，選這個 repo 和要部署的分支，按 **Apply**。Render 會依 `render.yaml` 安裝套件並啟動後端。
+3. 部署完成後會得到一個網址，例如 `https://consent-ten-seconds.onrender.com`。打開 `/api/health` 看到 `{"ok":true,...}` 就成功了。
+4. **管理後台權杖**：到服務的 **Environment** 頁面查看自動產生的 `ADMIN_TOKEN`（公開網址不使用預設的 `admin-demo`）。
+5. **AI 分析（選填）**：在 **Environment** 填入 `ANTHROPIC_API_KEY`。網址是公開的，任何人都能呼叫分析 API，建議先在 Anthropic Console 設定每月花費上限，展示結束後再把金鑰移除。
+6. **擴充功能**：預設已經連到 `https://consent-ten-seconds-i472.onrender.com`。如果 Render 給的網址不同，改 `extension/background.js` 的 `serverUrl`，或在擴充功能的「設定」分頁修改。
+
+免費方案的限制：
+
+- 閒置約 15 分鐘會休眠，下一次請求要等幾十秒喚醒。展示前先打開一次網址把服務叫醒。
+- 資料存在 SQLite 檔案，**休眠、重新啟動或重新部署後會清空**，示範資料會自動重建，但分析快取、錯誤回報、同步的同意紀錄都會消失。要長期保留資料，請改接雲端 MySQL 並設定 `DATABASE_URL`。
+- push 到部署的分支後會自動重新部署。
 
 ## 怎麼降低 AI 出錯
 
@@ -84,7 +102,7 @@ uvicorn app.main:app --reload
 | | 每個答案都要附原文引文，程式檢查引文是否**逐字**存在於條款中 | `verifier.py` |
 | | 答案中的每個數字都必須出現在引文裡，擋掉捏造的金額與期限 | `verifier.py` |
 | | 金額、期限另外用規則抓一次，和 AI 不一致就不顯示 | `verifier.py`、`analyzers/rules.py` |
-| 讓 AI 知道自己不確定 | 同一份條款分析多次，答案不一致的欄位顯示「無法判斷，請看原文」 | `verifier.consensus` |
+| 讓 AI 知道自己不確定 | 同一份條款同時分析多次，答案互相矛盾的欄位顯示「無法判斷，請看原文」；其中一次和規則一致，或只是另一次漏看（是／否題除外），仍採用已通過原文驗證的答案 | `verifier.consensus` |
 | 人力只花在需要的地方 | 管理後台只列出「無法判斷」與「有人回報」的欄位，依使用次數排序 | `/admin/api/queue` |
 | | 快取：審核一次，所有使用者受惠 | `pipeline.py` |
 | | 條款改版時，引文一字未改的人工確認結果直接沿用 | `pipeline._carry_over_confirmed` |
@@ -109,12 +127,12 @@ uvicorn app.main:app --reload
 
 ```bash
 cd backend
-python -m pytest            # 27 項自動測試
+python -m pytest            # 53 項自動測試
 python scripts/evaluate.py  # 用人工標註的測試集計算每個欄位的準確率
 python scripts/evaluate.py --llm   # 評估 AI 分析（需設定金鑰）
 ```
 
-規則式分析在目前測試集（11 份條款、41 個欄位）的結果：正確 39 個、錯誤 2 個（95%）。兩個錯誤是「主辦單位取消演出全額退費」沒有被認出是例外情況，以及「伺服器位於日本」沒有被認出是跨境傳輸，這兩個欄位因此低於 80% 門檻，評估腳本會建議先停用。
+規則式分析在目前測試集（16 份條款、56 個欄位）的結果：56 個全部正確。後加的 5 份條款是在修改規則之前寫好並標註的，舊規則在這 16 份上是 51 對、5 錯（91%），錯在「取消演出／停辦課程」沒有被認出是例外情況、「伺服器位於日本」這類直接寫國家的說法沒有被認出是跨境傳輸，以及「病歷」不在資料字詞表裡；另外分類器不認得「退費」，把補習班退費辦法誤判成會員條款。這些都已修正。
 
 **請注意**：這個測試集很小，而且有一部分是和規則一起寫的，準確率會偏高。要知道真實準確率，應該收集 30 到 50 份真實網站的條款，由組員各自標註後再評估。`tests/goldset/goldset.json` 的格式可以直接擴充。
 
@@ -147,7 +165,9 @@ docs/architecture.md  與 DFD、ERD 的對應
 ## 已知限制
 
 - PDF 格式的條款、需要登入才看得到的條款，目前不支援，卡片會請使用者直接閱讀原文。
-- 條款放在彈出視窗時，只支援以 `href="#id"`、`aria-controls` 或 `data-target` 指向頁面元素的寫法。
+- 條款放在彈出視窗時，支援以 `href="#id"`、`aria-controls`、`data-target` 指向頁面元素，或 `onclick="window.open(...)"` 開新視窗的寫法；其他寫法會改用連結文字（例如「服務使用條款」）在頁面上找開頭寫著同樣名稱的區塊。要點開才從伺服器載入的條款讀不到。
+- 沒有勾選框、只有「我同意」按鈕的條款對話框（條款直接顯示在頁面上）：偵測到時會自動顯示卡片，按下按鈕即記錄同意。
+- 「○我同意 ○我不同意」的選項按鈕：選「我同意」時顯示卡片。
 - 「送出」偵測依賴表單的 submit 事件或常見的按鈕文字；用其他方式送出的網站，紀錄會標為「未確認」或沒有記錄，使用者可以手動補記。
 - 規則式分析只涵蓋常見寫法，真實網站的準確率需要用更大的測試集評估。
 - 管理後台使用單一權杖，只適合展示；正式上線需要帳號與權限管理。
