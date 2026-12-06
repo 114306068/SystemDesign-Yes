@@ -37,6 +37,48 @@ uvicorn app.main:app --reload
 
 擴充功能預設連到雲端版後端 `https://consent-ten-seconds-i472.onrender.com`。在本機開發時，到擴充功能的「設定」分頁把後端網址改成 `http://localhost:8000`。
 
+## Java 版後端（backend-java）
+
+後端另外有一份用 **Java 21 + Spring Boot** 寫的版本，功能、API 與 Python 版完全相同，擴充功能、網頁版、管理後台都不用改。兩個版本擇一啟動即可（都使用 8000 埠）；雲端部署目前仍是 Python 版。
+
+需要 JDK 21 以上，不需要另外安裝 Maven（專案附 Maven Wrapper）：
+
+```bash
+cd backend-java
+./mvnw spring-boot:run      # Windows：mvnw.cmd spring-boot:run
+```
+
+打開 http://localhost:8000 ，其餘操作與 Python 版相同；API 互動式說明在 http://localhost:8000/docs 。
+
+```bash
+./mvnw test                                                  # 61 項自動測試（對應 Python 版的測試）
+./mvnw -q spring-boot:run -Dspring-boot.run.arguments=evaluate          # 測試集準確率
+./mvnw -q spring-boot:run -Dspring-boot.run.arguments="evaluate --llm"  # 評估 AI 分析（需設定金鑰）
+```
+
+環境變數與 Python 版相同（`ANTHROPIC_API_KEY`、`ANTHROPIC_MODEL`、`CONSENSUS_RUNS`、`ANTHROPIC_EFFORT`、`ADMIN_TOKEN`、`APP_TIMEZONE`、`MAX_QUOTE_CHARS`），只有資料庫網址改用 JDBC 格式：預設 `jdbc:sqlite:consent.db`，改用 MySQL 時設定 `DATABASE_URL=jdbc:mysql://localhost:3306/consent`、`DATABASE_USER`、`DATABASE_PASSWORD`（驅動程式已內含）。
+
+首頁、示範網站與 `card.js` 直接讀取 `backend/app` 與 `extension` 裡的檔案，不另外複製一份，所以修改頁面時兩個版本會一起更新。測試集也共用 `backend/tests/goldset`。
+
+Python 與 Java 程式的對應：
+
+| Python（backend/app） | Java（backend-java/src/main/java/tw/consent） |
+| --- | --- |
+| `main.py` | `web/ApiController`、`web/AdminController`、`web/PageController` |
+| `pipeline.py` | `service/Pipeline` |
+| `text_utils.py` | `text/TextUtils` |
+| `classifier.py` | `analysis/Classifier` |
+| `verifier.py` | `analysis/Verifier` |
+| `analyzers/rules.py` | `analysis/RuleAnalyzer`、`analysis/RequirementDetector` |
+| `analyzers/llm.py` | `analysis/ClaudeAnalyzer`（官方 Anthropic Java SDK） |
+| `models.py` | `model/*`（JPA 實體，一個資料表一個類別）、`repo/*` |
+| `schemas.py` | `web/Requests` |
+| `seed.py` | `service/ReferenceData` |
+| `config.py` | `config/AppSettings`、`src/main/resources/application.properties` |
+| `scripts/evaluate.py` | `tools/Evaluate` |
+
+和 Python 版的行為差異：Java 版先完成 AI 分析，才開啟資料庫交易一次寫入，分析時不會鎖住 SQLite，AI 失敗時資料庫完全不變；網頁版（`/api/try`）AI 失敗時回傳 502 與錯誤說明，而不是 500。
+
 ## 展示流程建議
 
 1. **情境一（訂票）**：勾選後卡片自動出現，顯示「必要同意」與 2 份文件。點「手續費」那一列展開原文引文，再點「在原文中查看」，會直接跳到條款原文的那一句並標示出來。
@@ -153,6 +195,7 @@ backend/
     demo/             示範網站與虛構條款
   tests/              自動測試與人工標註測試集
   scripts/evaluate.py 準確率評估
+backend-java/         Java（Spring Boot）版後端，功能與 backend/ 相同
 extension/
   manifest.json       Chrome 擴充功能設定（Manifest V3）
   content.js          偵測勾選框、顯示卡片、送出時記錄同意
