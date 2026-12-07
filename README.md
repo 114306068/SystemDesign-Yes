@@ -109,11 +109,11 @@ docker run -p 8000:8000 consent-ten-seconds
 | | 答案中的每個數字都必須出現在引文裡，擋掉捏造的金額與期限 | `Verifier` |
 | | 金額、期限另外用規則抓一次，和 AI 不一致就不顯示 | `Verifier`、`RuleAnalyzer` |
 | 讓 AI 知道自己不確定 | 同一份條款同時分析多次，答案互相矛盾的欄位顯示「無法判斷，請看原文」；其中一次和規則一致，或只是另一次漏看（是／否題除外），仍採用已通過原文驗證的答案 | `Verifier.consensus` |
-| 人力只花在需要的地方 | 管理後台只列出「無法判斷」與「有人回報」的欄位，依使用次數排序 | `/admin/api/queue` |
+| 人力只花在需要的地方 | 管理後台只列出「無法判斷」與「有人回報」的欄位，依使用次數排序 | `ReviewService.queue` |
 | | 快取：審核一次，所有使用者受惠 | `Pipeline` |
 | | 條款改版時，引文一字未改的人工確認結果直接沿用 | `Pipeline.carryOverConfirmed` |
-| | 使用者按「原文確實這樣寫」，3 人以上確認標為「使用者已確認」 | `/api/results/{id}/confirm` |
-| | 準確率不夠的欄位可以在後台停用 | `/admin/api/fields/{key}` |
+| | 使用者按「原文確實這樣寫」，3 人以上確認標為「使用者已確認」 | `FeedbackService.confirm` |
+| | 準確率不夠的欄位可以在後台停用 | `ReferenceService.setFieldEnabled` |
 
 卡片上每一欄都標示確定程度：人工已確認、使用者已確認、AI 初判、規則判斷、無法判斷。
 
@@ -151,9 +151,16 @@ backend-java/
   Dockerfile            雲端部署用的容器設定
   goldset/              人工標註的測試集
   src/main/java/tw/consent/
-    web/                API、管理後台 API、頁面路由
-    service/Pipeline    分析主流程（DFD 2.0）
-    service/ReferenceData  文件類型、檢查欄位、企業集團的初始資料
+    web/                接收請求、檢查格式、呼叫服務（API、管理後台 API、頁面路由）
+    service/            業務規則，一個類別負責一件事：
+      ConsentCardService  勾選框 → 十秒卡片（DFD 1.0→2.0→3.0）、條款改版檢查
+      Pipeline            分析一份條款的主流程（DFD 2.0）
+      CardBuilder         整理成卡片格式（DFD 3.0）
+      FeedbackService     使用者確認、回報錯誤
+      ConsentSyncService  同意紀錄同步（DFD 4.0 伺服器端）
+      ReviewService       管理員審核與校正（DFD 5.0）
+      ReferenceService    維護參考資料；ReferenceData 建立初始資料
+      SourceFetcher       讀取原網址供管理員核對
     text/TextUtils      正規化、雜湊、引文定位、HTML 轉文字
     analysis/           文件分類、規則式分析、AI 分析、引文與數字驗證、共識
     model/、repo/       資料表（對應 ERD）與資料存取

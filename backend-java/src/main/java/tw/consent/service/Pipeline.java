@@ -2,22 +2,15 @@ package tw.consent.service;
 
 import java.net.URI;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -32,8 +25,6 @@ import tw.consent.analysis.Verifier;
 import tw.consent.analysis.Verifier.Verified;
 import tw.consent.config.AppSettings;
 import tw.consent.model.AnalysisResult;
-import tw.consent.model.CheckField;
-import tw.consent.model.CorporateGroup;
 import tw.consent.model.DocType;
 import tw.consent.model.SourceVersionHistory;
 import tw.consent.model.TermsSource;
@@ -41,7 +32,6 @@ import tw.consent.model.TermsVersion;
 import tw.consent.model.Website;
 import tw.consent.repo.AnalysisResultRepo;
 import tw.consent.repo.CheckFieldRepo;
-import tw.consent.repo.CorporateGroupRepo;
 import tw.consent.repo.DocTypeRepo;
 import tw.consent.repo.SourceVersionHistoryRepo;
 import tw.consent.repo.TermsSourceRepo;
@@ -57,28 +47,19 @@ import tw.consent.text.TextUtils;
  * <p>快取命中時不會呼叫 AI。條款改版時，舊版本標為過期；
  * 已經人工確認的欄位，如果引文在新版仍一字不差地存在，就沿用確認結果。
  *
- * <p>和 Python 版不同的地方：AI 分析在資料庫交易「之外」進行，等 AI 回來才一次寫入，
+ * <p>AI 分析在資料庫交易「之外」進行，等 AI 回來才一次寫入，
  * 避免 AI 回應的幾秒鐘內鎖住 SQLite。分析失敗時資料庫完全不會被改動。
+ *
+ * <p>分析完成後的卡片格式由 {@link CardBuilder} 產生。
  */
 @Service
 public class Pipeline {
-
-    public static final Map<String, String> CONFIDENCE_LABELS = Map.of(
-            "confirmed", "人工已確認",
-            "community", "使用者已確認",
-            "ai", "AI 初判",
-            "rules", "規則判斷");
-
-    public static final Map<String, String> STATUS_TEXT = Map.of(
-            "yes", "是",
-            "no", "否",
-            "not_mentioned", "條款未提及",
-            "undetermined", "無法判斷");
 
     private final AppSettings settings;
     private final RuleAnalyzer rules = new RuleAnalyzer();
     private volatile Analyzer ai;
 
+    private final CardBuilder cards;
     private final TransactionTemplate tx;
     private final WebsiteRepo websites;
     private final TermsSourceRepo sources;
@@ -87,12 +68,12 @@ public class Pipeline {
     private final SourceVersionHistoryRepo history;
     private final DocTypeRepo docTypes;
     private final CheckFieldRepo checkFields;
-    private final CorporateGroupRepo groups;
 
-    public Pipeline(AppSettings settings, TransactionTemplate tx, WebsiteRepo websites, TermsSourceRepo sources,
-                    TermsVersionRepo versions, AnalysisResultRepo results, SourceVersionHistoryRepo history,
-                    DocTypeRepo docTypes, CheckFieldRepo checkFields, CorporateGroupRepo groups) {
+    public Pipeline(AppSettings settings, CardBuilder cards, TransactionTemplate tx, WebsiteRepo websites,
+                    TermsSourceRepo sources, TermsVersionRepo versions, AnalysisResultRepo results,
+                    SourceVersionHistoryRepo history, DocTypeRepo docTypes, CheckFieldRepo checkFields) {
         this.settings = settings;
+        this.cards = cards;
         this.tx = tx;
         this.websites = websites;
         this.sources = sources;
@@ -101,7 +82,6 @@ public class Pipeline {
         this.history = history;
         this.docTypes = docTypes;
         this.checkFields = checkFields;
-        this.groups = groups;
         this.ai = defaultAi(settings);
     }
 
@@ -137,10 +117,6 @@ public class Pipeline {
         } catch (IllegalArgumentException e) {
             return "";
         }
-    }
-
-    public static String localDate(Instant t, String tz) {
-        return t.atZone(ZoneId.of(tz)).toLocalDate().toString();
     }
 
     public Website getOrCreateWebsite(String url) {
@@ -293,10 +269,10 @@ public class Pipeline {
                 sources.save(source);
             }
 
-            Map<String, Object> card = documentCard(version, url);
+            Map<String, Object> card = cards.documentCard(version, url);
             card.put("cache_hit", cacheHit);
             if (previous != null && !previous.id.equals(version.id)) {
-                card.put("changed_from_previous", diffVersions(previous, version));
+                card.put("changed_from_previous", cards.diffVersions(previous, version));
             }
             return card;
         });
@@ -350,118 +326,5 @@ public class Pipeline {
             }
         }
         return carried;
-    }
-
-    // ---------- 卡片輸出 ----------
-
-    private Map<String, CheckField> allFields() {
-        return checkFields.findAll().stream().collect(Collectors.toMap(c -> c.key, Function.identity()));
-    }
-
-    /** 某版本的分析結果，依欄位順序排列 */
-    public List<AnalysisResult> sortedResults(TermsVersion version) {
-        Map<String, CheckField> fields = allFields();
-        return results.findByVersionId(version.id).stream()
-                .sorted(Comparator.comparingInt(r -> fields.containsKey(r.fieldKey) ? fields.get(r.fieldKey).sortOrder : 0))
-                .toList();
-    }
-
-    public Map<String, Object> documentCard(TermsVersion version, String url) {
-        DocType docType = docTypes.findById(version.docTypeKey).orElseThrow();
-        List<CorporateGroup> allGroups = groups.findAll();
-        List<Map<String, Object>> fields = new ArrayList<>();
-        for (AnalysisResult r : sortedResults(version)) {
-            Map<String, Object> item = resultToMap(r);
-            if ("partners".equals(r.fieldKey) && r.value != null && !r.value.isEmpty()) {
-                item.put("groups", matchGroups(r.value, allGroups));
-                item.put("count", (int) splitList(r.value).count());
-            }
-            fields.add(item);
-        }
-        Map<String, Object> card = new LinkedHashMap<>();
-        card.put("url", url);
-        card.put("title", version.title);
-        card.put("content_hash", version.contentHash);
-        card.put("doc_type", docType.key);
-        card.put("doc_type_name", docType.name);
-        card.put("analyzed_at", localDate(version.createdAt, settings.getTimezone()));
-        card.put("analyzer", version.analyzer);
-        card.put("truncated", version.truncated);
-        card.put("fields", fields);
-        return card;
-    }
-
-    public Map<String, Object> resultToMap(AnalysisResult r) {
-        CheckField field = checkFields.findById(r.fieldKey).orElseThrow();
-        boolean undetermined = "undetermined".equals(r.status);
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("result_id", r.id);
-        m.put("key", r.fieldKey);
-        m.put("label", field.label);
-        m.put("kind", field.kind);
-        m.put("status", r.status);
-        m.put("value", r.value);
-        m.put("quote", r.quote);
-        m.put("quote_start", r.quoteStart);
-        m.put("confidence", undetermined ? "undetermined" : r.confidence);
-        m.put("confidence_label", undetermined ? "無法判斷" : CONFIDENCE_LABELS.getOrDefault(r.confidence, ""));
-        m.put("confirm_votes", r.confirmVotes);
-        return m;
-    }
-
-    static java.util.stream.Stream<String> splitList(String value) {
-        return java.util.Arrays.stream(value.split("、")).filter(v -> !v.isEmpty());
-    }
-
-    static List<Map<String, Object>> matchGroups(String value, List<CorporateGroup> allGroups) {
-        List<Map<String, Object>> matched = new ArrayList<>();
-        for (CorporateGroup g : allGroups) {
-            long hits = g.members.stream().filter(value::contains).count();
-            if (hits > 0) {
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("name", g.name);
-                m.put("matched", hits);
-                m.put("total_members", g.members.size());
-                matched.add(m);
-            }
-        }
-        return matched;
-    }
-
-    /** 比較兩個版本：哪些欄位的答案變了、多了幾段、少了幾段。 */
-    public Map<String, Object> diffVersions(TermsVersion old, TermsVersion current) {
-        Map<String, AnalysisResult> oldByKey = new HashMap<>();
-        for (AnalysisResult r : results.findByVersionId(old.id)) {
-            oldByKey.put(r.fieldKey, r);
-        }
-        List<Map<String, Object>> changedFields = new ArrayList<>();
-        for (AnalysisResult r : sortedResults(current)) {
-            AnalysisResult o = oldByKey.get(r.fieldKey);
-            if (o == null || !o.status.equals(r.status) || !nullToEmpty(o.value).equals(nullToEmpty(r.value))) {
-                Map<String, Object> c = new LinkedHashMap<>();
-                c.put("key", r.fieldKey);
-                c.put("label", checkFields.findById(r.fieldKey).map(f -> f.label).orElse(r.fieldKey));
-                c.put("before", o == null ? null : answerText(o));
-                c.put("after", answerText(r));
-                changedFields.add(c);
-            }
-        }
-        Set<String> oldP = new HashSet<>(old.paragraphHashes);
-        Set<String> newP = new HashSet<>(current.paragraphHashes);
-        Map<String, Object> diff = new LinkedHashMap<>();
-        diff.put("previous_hash", old.contentHash);
-        diff.put("previous_analyzed_at", localDate(old.createdAt, settings.getTimezone()));
-        diff.put("changed_paragraphs", newP.stream().filter(p -> !oldP.contains(p)).count());
-        diff.put("removed_paragraphs", oldP.stream().filter(p -> !newP.contains(p)).count());
-        diff.put("changed_fields", changedFields);
-        return diff;
-    }
-
-    private static String answerText(AnalysisResult r) {
-        return r.value != null && !r.value.isEmpty() ? r.value : STATUS_TEXT.getOrDefault(r.status, r.status);
-    }
-
-    private static String nullToEmpty(String s) {
-        return s == null ? "" : s;
     }
 }

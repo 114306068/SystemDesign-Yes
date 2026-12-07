@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 
+import tw.consent.service.ServiceException;
+
 /** 把錯誤轉成 {"detail": "..."}，前端（擴充功能、管理後台）直接顯示 detail。 */
 @RestControllerAdvice
 public class ErrorHandler {
@@ -19,6 +21,19 @@ public class ErrorHandler {
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Map<String, Object>> api(ApiException e) {
         return ResponseEntity.status(e.status()).body(Map.of("detail", e.getMessage()));
+    }
+
+    /** 服務層回報的錯誤，依原因對應到 HTTP 狀態碼 */
+    @ExceptionHandler(ServiceException.class)
+    ResponseEntity<Map<String, Object>> service(ServiceException e) {
+        HttpStatus status = switch (e.reason()) {
+            case NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case INVALID -> HttpStatus.BAD_REQUEST;
+            case FORBIDDEN -> HttpStatus.FORBIDDEN;
+            case UNPROCESSABLE -> HttpStatus.UNPROCESSABLE_ENTITY;
+            case UPSTREAM -> HttpStatus.BAD_GATEWAY;
+        };
+        return ResponseEntity.status(status).body(Map.of("detail", e.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
