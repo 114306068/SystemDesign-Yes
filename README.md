@@ -32,7 +32,7 @@ cd backend-java
 3. 按「載入未封裝項目」，選擇專案裡的 `extension` 資料夾
 4. 打開 http://localhost:8000/demo/ ，進入任一情境，勾選「我同意」
 
-擴充功能預設連到雲端版後端 `https://consent-ten-seconds-i472.onrender.com`。在本機開發時，到擴充功能的「設定」分頁把後端網址改成 `http://localhost:8000`。
+擴充功能預設連到雲端版後端 `https://consent-ten-seconds-java-i472.onrender.com`。在本機開發時，到擴充功能的「設定」分頁把後端網址改成 `http://localhost:8000`。
 
 > 後端最早是用 Python（FastAPI）寫的，之後全部改寫成 Java，API 完全相同。舊的 Python 版可以在 git 歷史中找到。
 
@@ -80,7 +80,7 @@ repo 根目錄的 `render.yaml` 已經寫好設定，適合課堂展示（免費
 
 1. 到 [Render](https://render.com) 用 GitHub 帳號登入。
 2. 選 **New → Blueprint**，選這個 repo 和要部署的分支，按 **Apply**。Render 會依 `render.yaml` 建立 `consent-ten-seconds-java` 服務並開始建置（第一次約需 5 到 10 分鐘）。
-3. 部署完成後會得到一個網址，例如 `https://consent-ten-seconds-java-xxxx.onrender.com`。打開 `/api/health` 看到 `{"ok":true,...}` 就成功了。
+3. 部署完成後會得到一個網址，例如 `https://consent-ten-seconds-java-i472.onrender.com`。打開 `/api/health` 看到 `{"ok":true,...}` 就成功了。
 4. **管理後台權杖**：到服務的 **Environment** 頁面查看自動產生的 `ADMIN_TOKEN`（公開網址不使用預設的 `admin-demo`）。
 5. **AI 分析（選填）**：在 **Environment** 填入 `ANTHROPIC_API_KEY`。網址是公開的，任何人都能呼叫分析 API，建議先在 Anthropic Console 設定每月花費上限，展示結束後再把金鑰移除。
 6. **擴充功能**：把 `extension/background.js` 的 `serverUrl` 改成 Render 給的網址，或在擴充功能的「設定」分頁修改。

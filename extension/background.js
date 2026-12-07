@@ -7,7 +7,7 @@
  */
 const DEFAULT_SETTINGS = {
   // 預設連到雲端（Render）；本機開發時到擴充功能的「設定」改成 http://localhost:8000
-  serverUrl: "https://consent-ten-seconds-i472.onrender.com",
+  serverUrl: "https://consent-ten-seconds-java-i472.onrender.com",
   recordMode: "auto", // auto：自動記錄＋可復原；ask：每次詢問；off：不記錄
   disabledSites: [],
   syncEnabled: false,
@@ -17,9 +17,16 @@ const robotsCache = new Map();
 
 // ---------- 設定與裝置識別 ----------
 
+// 舊版（Python）雲端後端的網址：設定裡存的是這個時，自動改用新的後端
+const OLD_SERVER_URLS = ["https://consent-ten-seconds-i472.onrender.com"];
+
 async function getSettings() {
   const { settings } = await chrome.storage.local.get("settings");
-  return { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  const merged = { ...DEFAULT_SETTINGS, ...(settings || {}) };
+  if (OLD_SERVER_URLS.includes(merged.serverUrl.replace(/\/$/, ""))) {
+    merged.serverUrl = DEFAULT_SETTINGS.serverUrl;
+  }
+  return merged;
 }
 
 async function getDeviceId() {
