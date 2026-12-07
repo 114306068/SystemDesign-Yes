@@ -1,25 +1,25 @@
 # 系統設計與程式的對應
 
-本文件把企劃書中的 DFD、資料設計，對應到實際的程式與資料表，方便報告時說明「設計如何落實到實作」。
+本文件把企劃書中的 DFD、資料設計，對應到實際的程式與資料表，方便報告時說明「設計如何落實到實作」。後端程式在 `backend-java/src/main/java/tw/consent`（Java / Spring Boot）。
 
 ## DFD 處理程序 → 程式
 
 | DFD 處理程序 | 實作位置 | 說明 |
 | --- | --- | --- |
 | 1.0 偵測同意情境 | `extension/content.js`：`scan()`、`linksOf()`、`loadDocument()` | 找出含「同意／已閱讀」的勾選框，讀取勾選文字中的條款連結（最多 5 份） |
-| 2.0 分析條款 | `backend/app/pipeline.py`：`Pipeline.analyze_document()` | 見下方第 1 層 |
-| 3.0 產生同意卡片 | `pipeline.document_card()`、`extension/card.js` | 固定欄位、確定程度、原文引文與「在原文中查看」連結 |
+| 2.0 分析條款 | `backend-java/src/main/java/tw/consent/service/Pipeline.java`：`analyzeDocument()` | 見下方第 1 層 |
+| 3.0 產生同意卡片 | `Pipeline.documentCard()`、`extension/card.js` | 固定欄位、確定程度、原文引文與「在原文中查看」連結 |
 | 4.0 管理同意紀錄 | `extension/content.js`：`record()`；`extension/background.js`；`extension/popup.js` | 送出時自動記錄、可復原；撤回狀態追蹤；每日檢查改版 |
-| 5.0 審核與校正 | `backend/app/main.py`：`/admin/api/*`；`static/admin.html` | 待審核清單、即時讀取原文、校正（引文須存在於原文）、修正紀錄 |
+| 5.0 審核與校正 | `backend-java/src/main/java/tw/consent/web/AdminController.java`：`/admin/api/*`；`web/static/admin.html` | 待審核清單、即時讀取原文、校正（引文須存在於原文）、修正紀錄 |
 
 ### 2.0 分析條款（第 1 層）
 
 | 處理程序 | 實作位置 |
 | --- | --- |
-| 2.1 正規化與雜湊 | `text_utils.normalize()`、`content_hash()`、`paragraph_hashes()` |
-| 2.2 文件分類 | `classifier.classify()` |
-| 2.3 查詢快取 | `pipeline.py` 以 `content_hash` 查 `terms_versions`；命中就不呼叫 AI |
-| 2.4 AI 逐項分析與驗證 | `analyzers/llm.py`（或 `analyzers/rules.py`）→ `verifier.verify()` → `verifier.consensus()` |
+| 2.1 正規化與雜湊 | `TextUtils.normalize()`、`contentHash()`、`paragraphHashes()` |
+| 2.2 文件分類 | `Classifier.classify()` |
+| 2.3 查詢快取 | `Pipeline` 以 `content_hash` 查 `terms_versions`；命中就不呼叫 AI |
+| 2.4 AI 逐項分析與驗證 | `ClaudeAnalyzer`（或 `RuleAnalyzer`）→ `Verifier.verify()` → `Verifier.consensus()` |
 | 2.5 儲存結果 | 寫入 `terms_versions`、`analysis_results`；更新 `terms_sources` 與 `source_version_history` |
 
 ## 資料儲存 → 資料表

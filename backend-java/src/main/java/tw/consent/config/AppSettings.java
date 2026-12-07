@@ -17,8 +17,6 @@ public class AppSettings {
     private int maxQuoteChars = 80;
     private int maxAnalysisChars = 30000;
     private int communityConfirmThreshold = 3;
-    private String webDir = "../backend/app";
-    private String extensionDir = "../extension";
 
     public boolean hasApiKey() {
         return anthropicApiKey != null && !anthropicApiKey.isBlank();
@@ -42,8 +40,4 @@ public class AppSettings {
     public void setMaxAnalysisChars(int v) { maxAnalysisChars = v; }
     public int getCommunityConfirmThreshold() { return communityConfirmThreshold; }
     public void setCommunityConfirmThreshold(int v) { communityConfirmThreshold = v; }
-    public String getWebDir() { return webDir; }
-    public void setWebDir(String v) { webDir = v; }
-    public String getExtensionDir() { return extensionDir; }
-    public void setExtensionDir(String v) { extensionDir = v; }
 }

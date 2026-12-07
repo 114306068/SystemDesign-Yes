@@ -1,6 +1,7 @@
 package tw.consent.tools;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,7 +26,7 @@ import tw.consent.service.ReferenceData.DocTypeDef;
 import tw.consent.text.TextUtils;
 
 /**
- * 用人工標註的測試集（與 Python 版共用 backend/tests/goldset），計算每個欄位的準確率。
+ * 用人工標註的測試集（backend-java/goldset），計算每個欄位的準確率。
  *
  * <p>用法（在 backend-java 資料夾下）：
  * <pre>
@@ -99,27 +100,36 @@ public final class Evaluate {
         return s;
     }
 
-    /** 找到 Python 版的 backend 資料夾（測試集與示範條款放在那裡）。 */
-    public static Path backendDir() {
-        for (String candidate : List.of("../backend", "backend")) {
+    /** 測試集資料夾；在 backend-java 或專案根目錄執行都找得到。 */
+    public static Path goldsetDir() {
+        for (String candidate : List.of("goldset", "backend-java/goldset")) {
             Path p = Path.of(candidate).toAbsolutePath().normalize();
-            if (Files.isDirectory(p.resolve("tests/goldset"))) {
+            if (Files.isRegularFile(p.resolve("goldset.json"))) {
                 return p;
             }
         }
-        throw new IllegalStateException("找不到 backend/tests/goldset，請在 backend-java 資料夾下執行");
+        throw new IllegalStateException("找不到 goldset/goldset.json，請在 backend-java 資料夾下執行");
+    }
+
+    /** 讀取示範網站的條款頁面（打包在程式裡的 web/demo/terms）。 */
+    public static String demoTerms(String name) throws IOException {
+        try (InputStream in = Evaluate.class.getResourceAsStream("/web/demo/terms/" + name)) {
+            if (in == null) {
+                throw new IOException("找不到示範條款：" + name);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
     }
 
     private record Loaded(String title, String body) {}
 
-    private static Loaded load(Path backend, String file) throws IOException {
+    private static Loaded load(Path goldset, String file) throws IOException {
         if (file.startsWith("demo:")) {
-            String html = Files.readString(backend.resolve("app/demo/terms").resolve(file.substring(5)),
-                    StandardCharsets.UTF_8);
+            String html = demoTerms(file.substring(5));
             TextUtils.HtmlText t = TextUtils.htmlToText(html);
             return new Loaded(t.title(), t.text());
         }
-        String text = Files.readString(backend.resolve("tests/goldset").resolve(file), StandardCharsets.UTF_8);
+        String text = Files.readString(goldset.resolve(file), StandardCharsets.UTF_8);
         int nl = text.indexOf('\n');
         return nl < 0 ? new Loaded(text, "") : new Loaded(text.substring(0, nl), text.substring(nl + 1));
     }
@@ -147,7 +157,7 @@ public final class Evaluate {
     }
 
     public static Report run(Analyzer ai, AppSettings settings, double threshold) throws IOException {
-        Path backend = backendDir();
+        Path goldset = goldsetDir();
         Map<String, DocTypeDef> types = new LinkedHashMap<>();
         Map<String, String> labels = new LinkedHashMap<>();
         for (DocTypeDef t : ReferenceData.DOC_TYPES) {
@@ -158,7 +168,7 @@ public final class Evaluate {
         }
 
         JsonNode gold = new ObjectMapper().readTree(
-                Files.readString(backend.resolve("tests/goldset/goldset.json"), StandardCharsets.UTF_8));
+                Files.readString(goldset.resolve("goldset.json"), StandardCharsets.UTF_8));
         RuleAnalyzer rules = new RuleAnalyzer();
         Map<String, Tally> tally = new LinkedHashMap<>();
         int classOk = 0;
@@ -169,7 +179,7 @@ public final class Evaluate {
             docCount++;
             String file = doc.path("file").asText();
             String docType = doc.path("doc_type").asText();
-            Loaded loaded = load(backend, file);
+            Loaded loaded = load(goldset, file);
             String text = TextUtils.normalize(loaded.body());
             if (Classifier.classify(loaded.title(), text).equals(docType)) {
                 classOk++;

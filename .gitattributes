@@ -1,0 +1,2 @@
+# Maven wrapper 的 Linux 腳本必須保持 LF 換行，否則在 Render（Linux）上無法執行
+backend-java/mvnw text eol=lf

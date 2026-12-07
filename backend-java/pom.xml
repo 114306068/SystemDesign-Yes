@@ -80,6 +80,19 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- 卡片繪製程式和擴充功能共用同一份檔案：建置時從 extension 資料夾複製進 jar -->
+            <resource>
+                <directory>../extension</directory>
+                <includes>
+                    <include>card.js</include>
+                </includes>
+                <targetPath>web/static</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

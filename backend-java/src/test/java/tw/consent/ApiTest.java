@@ -11,7 +11,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -72,8 +71,7 @@ class ApiTest {
     // ---------- 輔助函式 ----------
 
     static Map<String, Object> demoDoc(String name) throws Exception {
-        String html = Files.readString(Evaluate.backendDir().resolve("app/demo/terms").resolve(name),
-                StandardCharsets.UTF_8);
+        String html = Evaluate.demoTerms(name);
         TextUtils.HtmlText t = TextUtils.htmlToText(html);
         Map<String, Object> doc = new LinkedHashMap<>();
         doc.put("url", "https://demo.example/terms/" + name);
