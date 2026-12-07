@@ -21,6 +21,9 @@
   // 「我同意」選項按鈕、按鈕；排除「我不同意」
   const AGREE_RE = /同意|接受|agree|accept/i;
   const REFUSE_RE = /不同意|不接受|拒絕|disagree|decline|reject/i;
+  // 按鈕：除了真正的 <button>，很多網站用 div／span 加上 btn、button 樣式做按鈕（例如 class="k-button"）
+  const NATIVE_BUTTON = 'button, a, [role="button"], input[type="button"], input[type="submit"]';
+  const BUTTON_SELECTOR = NATIVE_BUTTON + ', [class*="btn"], [class*="button"]';
   // 從勾選文字裡抓出文件名稱，例如「服務使用條款」「個人資料蒐集告知條款」
   const DOC_NAME_RE = /([^\s，,。、；;：:「」『』【】()（）]{2,24}?(?:條款|政策|約定書|約定|注意事項|聲明|規約|須知|權益事項|告知事項|同意書))/g;
   const AGREE_START_RE = /^(?:我|本人|申請人)?\s*(?:已閱讀並|已詳閱並)?\s*(?:同意|接受|agree|accept)/i;
@@ -89,9 +92,14 @@
     return null;
   }
 
+  // 中文字之間的空格拿掉再比對：網站常把按鈕寫成「同 意」「接 受」；英文字之間的空格保留
+  function cjkLabel(text) {
+    return (text || "").replace(/\s+/g, " ").trim().replace(/(?<=[\u3400-\u9fff]) (?=[\u3400-\u9fff])/g, "");
+  }
+
   // 「我同意」選項：短的標籤（「同意」）或以同意開頭的長句（「我同意貴行…蒐集本人資料」）
   function radioIsAgree(rb) {
-    const label = radioLabelText(rb).replace(/\s+/g, " ").trim();
+    const label = cjkLabel(radioLabelText(rb));
     if (!label || REFUSE_START_RE.test(label)) return false;
     if (label.length <= 30) return AGREE_RE.test(label) && !REFUSE_RE.test(label);
     return AGREE_START_RE.test(label);
@@ -184,17 +192,28 @@
     return null;
   }
 
+  function isAgreeButton(el) {
+    if (el.dataset.consentTenSeconds) return false;
+    const label = cjkLabel(el.innerText || el.value);
+    return !!label && label.length <= 40 && AGREE_RE.test(label) && !REFUSE_RE.test(label);
+  }
+
   function scanButtons() {
-    const buttons = document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]');
+    const buttons = [...document.querySelectorAll(BUTTON_SELECTOR)].filter(isAgreeButton);
     for (const btn of buttons) {
-      if (tracked.has(btn) || btn.dataset.consentTenSeconds) continue;
-      const label = (btn.innerText || btn.value || "").replace(/\s+/g, " ").trim();
-      if (!label || label.length > 40 || !AGREE_RE.test(label) || REFUSE_RE.test(label)) continue;
-      if (!isVisible(btn)) continue;
+      if (tracked.has(btn) || !isVisible(btn)) continue;
+      if (!btn.matches(NATIVE_BUTTON)) {
+        // 真正按鈕裡面的文字（<button><span class="btn-text">同意</span></button>）：交給外面的按鈕
+        if (btn.parentElement && btn.parentElement.closest(NATIVE_BUTTON)) continue;
+        // 包著真正按鈕的樣式容器（例如 class="btn-wrap"）：交給裡面的按鈕
+        if (buttons.some((other) => other !== btn && btn.contains(other) && other.matches(NATIVE_BUTTON))) continue;
+        // 兩層都是樣式按鈕（<span class="btn"><span class="btn-text">同意</span></span>）：交給外層，整顆都能點
+        if (buttons.some((other) => other !== btn && other.contains(btn))) continue;
+      }
       // 已經在追蹤的勾選框旁邊的連結、按鈕不算
       if ([...tracked.values()].some((s) => s.container.contains(btn))) continue;
       const box = termsBoxNear(btn);
-      if (box) trackButton(btn, box, label);
+      if (box) trackButton(btn, box, cjkLabel(btn.innerText || btn.value));
     }
   }
 
