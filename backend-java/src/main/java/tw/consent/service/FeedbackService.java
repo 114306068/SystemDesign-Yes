@@ -5,7 +5,9 @@ import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import tw.consent.analysis.FieldAnswer;
 import tw.consent.config.AppSettings;
+import tw.consent.model.AnalysisResult.Confidence;
 import tw.consent.model.AnalysisResult;
 import tw.consent.model.ErrorReport;
 import tw.consent.model.ResultVote;
@@ -47,12 +49,12 @@ public class FeedbackService {
             v.deviceId = deviceId;
             votes.save(v);
             result.confirmVotes += 1;
-            long pending = reports.countByResultIdAndStatus(resultId, "pending");
-            if (("ai".equals(result.confidence) || "rules".equals(result.confidence))
-                    && !"undetermined".equals(result.status)
+            long pending = reports.countByResultIdAndStatus(resultId, ErrorReport.Status.PENDING);
+            if ((Confidence.AI.equals(result.confidence) || Confidence.RULES.equals(result.confidence))
+                    && !FieldAnswer.UNDETERMINED.equals(result.status)
                     && result.confirmVotes >= settings.getCommunityConfirmThreshold()
                     && pending == 0) {
-                result.confidence = "community";
+                result.confidence = Confidence.COMMUNITY;
             }
             results.save(result);
         }
@@ -69,8 +71,8 @@ public class FeedbackService {
         r.message = message;
         reports.save(r);
         // 有人回報的結果，不再顯示為「使用者已確認」
-        if ("community".equals(result.confidence)) {
-            result.confidence = "ai";
+        if (Confidence.COMMUNITY.equals(result.confidence)) {
+            result.confidence = Confidence.AI;
             results.save(result);
         }
     }

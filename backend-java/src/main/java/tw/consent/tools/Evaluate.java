@@ -135,7 +135,7 @@ public final class Evaluate {
     }
 
     private static String judge(FieldAnswer answer, JsonNode expected) {
-        if ("undetermined".equals(answer.status())) {
+        if (FieldAnswer.UNDETERMINED.equals(answer.status())) {
             return "abstain";
         }
         if (!answer.status().equals(expected.path("status").asText())) {
@@ -189,11 +189,7 @@ public final class Evaluate {
             List<FieldAnswer> ruleAnswers = rules.analyze(text, docType, type.name(), fields);
             List<FieldAnswer> answers;
             if (ai == null) {
-                answers = new ArrayList<>();
-                for (int i = 0; i < fields.size(); i++) {
-                    answers.add(Verifier.verify(ruleAnswers.get(i), fields.get(i), text,
-                            settings.getMaxQuoteChars()).answer());
-                }
+                answers = Verifier.answersOf(Verifier.verifyAll(ruleAnswers, fields, text, settings.getMaxQuoteChars()));
             } else {
                 // 和網站用同一套流程：同時分析數次、驗證、取共識
                 answers = Pipeline.runAiConsensus(ai, text, docType, type.name(), fields, ruleAnswers, settings);

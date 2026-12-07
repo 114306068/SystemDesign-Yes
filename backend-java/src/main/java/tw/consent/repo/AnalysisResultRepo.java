@@ -16,10 +16,10 @@ public interface AnalysisResultRepo extends JpaRepository<AnalysisResult, Long> 
     @Query("select r.confidence, count(r) from AnalysisResult r group by r.confidence")
     List<Object[]> countByConfidence();
 
-    /** 待審核清單：無法判斷、或有人回報的欄位（已人工確認的除外） */
+    /** 待審核清單：狀態為 status、或有人回報的欄位（確定程度為 excludedConfidence 的除外） */
     @Query("""
             select r from AnalysisResult r
-            where (r.status = 'undetermined' or r.id in :reportedIds) and r.confidence <> 'confirmed'
+            where (r.status = :status or r.id in :reportedIds) and r.confidence <> :excludedConfidence
             """)
-    List<AnalysisResult> findReviewQueue(Collection<Long> reportedIds);
+    List<AnalysisResult> findReviewQueue(String status, Collection<Long> reportedIds, String excludedConfidence);
 }

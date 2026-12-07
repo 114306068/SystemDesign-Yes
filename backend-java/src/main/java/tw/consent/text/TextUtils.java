@@ -199,6 +199,11 @@ public final class TextUtils {
         return out;
     }
 
+    /** 最多保留前 max 個字（不加省略號）；null 維持 null。資料庫欄位有長度限制時使用。 */
+    public static String truncate(String text, int max) {
+        return text == null || text.length() <= max ? text : text.substring(0, max);
+    }
+
     public static String shorten(String text, int limit) {
         String t = text == null ? "" : text.strip();
         return t.length() <= limit ? t : t.substring(0, limit - 1) + "…";

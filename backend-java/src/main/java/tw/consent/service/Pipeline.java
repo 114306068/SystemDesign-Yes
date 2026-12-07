@@ -16,14 +16,15 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import tw.consent.analysis.Analyzer;
-import tw.consent.analysis.ClaudeAnalyzer;
 import tw.consent.analysis.Classifier;
+import tw.consent.analysis.ClaudeAnalyzer;
 import tw.consent.analysis.FieldAnswer;
 import tw.consent.analysis.FieldSpec;
 import tw.consent.analysis.RuleAnalyzer;
-import tw.consent.analysis.Verifier;
 import tw.consent.analysis.Verifier.Verified;
+import tw.consent.analysis.Verifier;
 import tw.consent.config.AppSettings;
+import tw.consent.model.AnalysisResult.Confidence;
 import tw.consent.model.AnalysisResult;
 import tw.consent.model.DocType;
 import tw.consent.model.SourceVersionHistory;
@@ -105,7 +106,7 @@ public class Pipeline {
 
     public String analyzerName() {
         Analyzer a = ai;
-        return a != null ? a.name() : "rules";
+        return a != null ? a.name() : RuleAnalyzer.NAME;
     }
 
     // ---------- 共用工具 ----------
@@ -121,12 +122,7 @@ public class Pipeline {
 
     public Website getOrCreateWebsite(String url) {
         String domain = domainOf(url);
-        String d = domain.isEmpty() ? "unknown" : domain;
-        return websites.findByDomain(d).orElseGet(() -> {
-            Website w = new Website();
-            w.domain = d;
-            return websites.save(w);
-        });
+        return websites.findOrCreate(domain.isEmpty() ? "unknown" : domain);
     }
 
     public List<FieldSpec> fieldSpecs(String docTypeKey) {
@@ -146,15 +142,11 @@ public class Pipeline {
                                                    AppSettings settings) {
         int limit = settings.getMaxQuoteChars();
         int n = Math.max(1, settings.getConsensusRuns());
-        String truncated = text.substring(0, Math.min(text.length(), settings.getMaxAnalysisChars()));
+        String truncated = TextUtils.truncate(text, settings.getMaxAnalysisChars());
 
         java.util.concurrent.Callable<List<FieldAnswer>> oneRun = () -> {
             List<FieldAnswer> raw = ai.analyze(truncated, docTypeKey, docTypeName, fields);
-            List<FieldAnswer> verified = new ArrayList<>();
-            for (int i = 0; i < fields.size(); i++) {
-                verified.add(Verifier.verify(raw.get(i), fields.get(i), text, limit, ruleAnswers.get(i)).answer());
-            }
-            return verified;
+            return Verifier.answersOf(Verifier.verifyAll(raw, fields, text, limit, ruleAnswers));
         };
 
         List<List<FieldAnswer>> runs = new ArrayList<>();
@@ -177,10 +169,7 @@ public class Pipeline {
             throw new IllegalStateException(e);
         }
 
-        List<FieldAnswer> verifiedRules = new ArrayList<>();
-        for (int i = 0; i < fields.size(); i++) {
-            verifiedRules.add(Verifier.verify(ruleAnswers.get(i), fields.get(i), text, limit).answer());
-        }
+        List<FieldAnswer> verifiedRules = Verifier.answersOf(Verifier.verifyAll(ruleAnswers, fields, text, limit));
         return Verifier.consensus(runs, fields, text, verifiedRules);
     }
 
@@ -190,11 +179,7 @@ public class Pipeline {
         Analyzer currentAi = ai;
 
         if (currentAi == null) {
-            List<Verified> verified = new ArrayList<>();
-            for (int i = 0; i < fields.size(); i++) {
-                verified.add(Verifier.verify(ruleAnswers.get(i), fields.get(i), text, limit));
-            }
-            return new Analysis(verified, "rules");
+            return new Analysis(Verifier.verifyAll(ruleAnswers, fields, text, limit), RuleAnalyzer.NAME);
         }
 
         List<FieldAnswer> agreed = runAiConsensus(currentAi, text, docType.key, docType.name, fields, ruleAnswers,
@@ -283,11 +268,10 @@ public class Pipeline {
         TermsVersion v = new TermsVersion();
         v.contentHash = hash;
         v.docTypeKey = docTypeKey;
-        String t = title == null ? "" : title;
-        v.title = t.length() > 255 ? t.substring(0, 255) : t;
+        v.title = TextUtils.truncate(title == null ? "" : title, 255);
         v.paragraphHashes = new ArrayList<>(TextUtils.paragraphHashes(text));
         v.charCount = text.length();
-        v.truncated = !"rules".equals(analysis.analyzerName()) && text.length() > settings.getMaxAnalysisChars();
+        v.truncated = !RuleAnalyzer.NAME.equals(analysis.analyzerName()) && text.length() > settings.getMaxAnalysisChars();
         v.analyzer = analysis.analyzerName();
         v = versions.save(v);
 
@@ -303,14 +287,14 @@ public class Pipeline {
                 r.value = old.value;
                 r.quote = old.quote;
                 r.quoteStart = TextUtils.locate(old.quote, text).start();
-                r.confidence = "confirmed";
+                r.confidence = Confidence.CONFIRMED;
                 r.note = "沿用上一版的人工確認（引文未變動）";
             } else {
                 r.status = answer.status();
                 r.value = answer.value();
                 r.quote = answer.quote();
                 r.quoteStart = item.quoteStart();
-                r.confidence = "rules".equals(analysis.analyzerName()) ? "rules" : "ai";
+                r.confidence = RuleAnalyzer.NAME.equals(analysis.analyzerName()) ? Confidence.RULES : Confidence.AI;
                 r.note = answer.note();
             }
             results.save(r);
@@ -321,7 +305,7 @@ public class Pipeline {
     private Map<String, AnalysisResult> carryOverConfirmed(TermsVersion previous, String text) {
         Map<String, AnalysisResult> carried = new HashMap<>();
         for (AnalysisResult r : results.findByVersionId(previous.id)) {
-            if ("confirmed".equals(r.confidence) && r.quote != null && TextUtils.locate(r.quote, text) != null) {
+            if (Confidence.CONFIRMED.equals(r.confidence) && r.quote != null && TextUtils.locate(r.quote, text) != null) {
                 carried.put(r.fieldKey, r);
             }
         }

@@ -4,6 +4,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import tw.consent.text.TextUtils;
+
 /**
  * 文件分類（DFD 2.2）：用關鍵字計分決定條款類型。
  * 標題的權重比內文高；分類是確定性的，同一份條款每次結果都一樣。
@@ -57,7 +59,7 @@ public final class Classifier {
     public static String classify(String title, String text) {
         String t = title == null ? "" : title;
         String body = text == null ? "" : text;
-        body = body.substring(0, Math.min(body.length(), 4000));
+        body = TextUtils.truncate(body, 4000);
         String best = null;
         int bestScore = -1;
         for (String type : PRIORITY) {

@@ -18,7 +18,9 @@ import java.util.stream.Stream;
 
 import org.springframework.stereotype.Service;
 
+import tw.consent.analysis.FieldAnswer;
 import tw.consent.config.AppSettings;
+import tw.consent.model.AnalysisResult.Confidence;
 import tw.consent.model.AnalysisResult;
 import tw.consent.model.CheckField;
 import tw.consent.model.CorporateGroup;
@@ -39,16 +41,16 @@ public class CardBuilder {
     public static final String DISCLAIMER = "本卡片只摘錄條款內容，不構成法律意見，一切以條款原文為準。";
 
     public static final Map<String, String> CONFIDENCE_LABELS = Map.of(
-            "confirmed", "人工已確認",
-            "community", "使用者已確認",
-            "ai", "AI 初判",
-            "rules", "規則判斷");
+            Confidence.CONFIRMED, "人工已確認",
+            Confidence.COMMUNITY, "使用者已確認",
+            Confidence.AI, "AI 初判",
+            Confidence.RULES, "規則判斷");
 
     public static final Map<String, String> STATUS_TEXT = Map.of(
-            "yes", "是",
-            "no", "否",
-            "not_mentioned", "條款未提及",
-            "undetermined", "無法判斷");
+            FieldAnswer.YES, "是",
+            FieldAnswer.NO, "否",
+            FieldAnswer.NOT_MENTIONED, "條款未提及",
+            FieldAnswer.UNDETERMINED, "無法判斷");
 
     private final AppSettings settings;
     private final AnalysisResultRepo results;
@@ -119,7 +121,7 @@ public class CardBuilder {
     /** 一個欄位的答案 */
     public Map<String, Object> resultToMap(AnalysisResult r) {
         CheckField field = checkFields.findById(r.fieldKey).orElseThrow();
-        boolean undetermined = "undetermined".equals(r.status);
+        boolean undetermined = FieldAnswer.UNDETERMINED.equals(r.status);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("result_id", r.id);
         m.put("key", r.fieldKey);
@@ -129,7 +131,7 @@ public class CardBuilder {
         m.put("value", r.value);
         m.put("quote", r.quote);
         m.put("quote_start", r.quoteStart);
-        m.put("confidence", undetermined ? "undetermined" : r.confidence);
+        m.put("confidence", undetermined ? FieldAnswer.UNDETERMINED : r.confidence);
         m.put("confidence_label", undetermined ? "無法判斷" : CONFIDENCE_LABELS.getOrDefault(r.confidence, ""));
         m.put("confirm_votes", r.confirmVotes);
         return m;
@@ -144,7 +146,7 @@ public class CardBuilder {
             for (Map<String, Object> f : (List<Map<String, Object>>) d.getOrDefault("fields", List.of())) {
                 Object value = f.get("value");
                 if ("partners".equals(f.get("key")) && value instanceof String v && !v.isEmpty()
-                        && "value".equals(f.get("status"))) {
+                        && FieldAnswer.VALUE.equals(f.get("status"))) {
                     splitList(v).forEach(partners::add);
                     for (Map<String, Object> g : (List<Map<String, Object>>) f.getOrDefault("groups", List.of())) {
                         groupNames.add((String) g.get("name"));

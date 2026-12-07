@@ -23,6 +23,9 @@ import tw.consent.text.TextUtils;
  */
 public class RuleAnalyzer implements Analyzer {
 
+    /** 分析器名稱（也記錄在 terms_versions.analyzer） */
+    public static final String NAME = "rules";
+
     static final int QUOTE_LIMIT = 80;
 
     private static final String MONEY = "(?:新臺幣|新台幣|NT\\$)?\\s*\\d[\\d,]*\\s*元";
@@ -58,7 +61,7 @@ public class RuleAnalyzer implements Analyzer {
 
     @Override
     public String name() {
-        return "rules";
+        return NAME;
     }
 
     @Override
@@ -67,7 +70,7 @@ public class RuleAnalyzer implements Analyzer {
         List<FieldAnswer> answers = new ArrayList<>();
         for (FieldSpec f : fields) {
             FieldAnswer ans = analyzeField(f.key(), sents);
-            answers.add(ans != null ? ans : new FieldAnswer(f.key(), "not_mentioned"));
+            answers.add(ans != null ? ans : new FieldAnswer(f.key(), FieldAnswer.NOT_MENTIONED));
         }
         return answers;
     }
@@ -313,7 +316,7 @@ public class RuleAnalyzer implements Analyzer {
         }
         names = unique(names);
         if (!names.isEmpty()) {
-            return new FieldAnswer("partners", "value", String.join("、", names),
+            return new FieldAnswer("partners", FieldAnswer.VALUE, String.join("、", names),
                     window(firstSent, firstStart, firstEnd), null, Map.of("count", names.size()));
         }
         Hit h = find(sents, "共同行銷|交互運用", "(?:關係企業|子公司|共享成員)");

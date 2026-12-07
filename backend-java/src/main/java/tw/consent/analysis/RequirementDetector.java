@@ -84,8 +84,8 @@ public final class RequirementDetector {
                 for (Object o : list) {
                     Map<String, Object> f = (Map<String, Object>) o;
                     if ("can_refuse".equals(f.get("key"))) {
-                        refuseYes |= "yes".equals(f.get("status"));
-                        refuseNo |= "no".equals(f.get("status"));
+                        refuseYes |= FieldAnswer.YES.equals(f.get("status"));
+                        refuseNo |= FieldAnswer.NO.equals(f.get("status"));
                     }
                 }
             }

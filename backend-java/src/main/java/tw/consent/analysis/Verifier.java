@@ -32,6 +32,30 @@ public final class Verifier {
         return verify(answer, field, normalized, maxQuote, null);
     }
 
+    /** 逐欄驗證一組答案（answers 與 fields 的順序相同）。 */
+    public static List<Verified> verifyAll(List<FieldAnswer> answers, List<FieldSpec> fields, String normalized,
+                                           int maxQuote) {
+        return verifyAll(answers, fields, normalized, maxQuote, null);
+    }
+
+    /** 逐欄驗證一組 AI 答案，並和同一欄的規則答案比對數字（ruleAnswers 可為 null）。 */
+    public static List<Verified> verifyAll(List<FieldAnswer> answers, List<FieldSpec> fields, String normalized,
+                                           int maxQuote, List<FieldAnswer> ruleAnswers) {
+        List<Verified> out = new ArrayList<>(fields.size());
+        for (int i = 0; i < fields.size(); i++) {
+            out.add(verify(answers.get(i), fields.get(i), normalized, maxQuote,
+                    ruleAnswers == null ? null : ruleAnswers.get(i)));
+        }
+        return out;
+    }
+
+    /** 只取出驗證後的答案 */
+    public static List<FieldAnswer> answersOf(List<Verified> verified) {
+        List<FieldAnswer> out = new ArrayList<>(verified.size());
+        verified.forEach(v -> out.add(v.answer()));
+        return out;
+    }
+
     public static Verified verify(FieldAnswer answer, FieldSpec field, String normalized, int maxQuote,
                                   FieldAnswer ruleAnswer) {
         if (!answer.isGrounded()) {
@@ -45,7 +69,7 @@ public final class Verifier {
             return reject(answer, "引文不在條款原文中");
         }
 
-        if ("value".equals(answer.status())) {
+        if (FieldAnswer.VALUE.equals(answer.status())) {
             if (answer.value() == null || answer.value().isEmpty()) {
                 return reject(answer, "沒有提供答案內容");
             }
@@ -57,8 +81,8 @@ public final class Verifier {
             }
         }
 
-        if (field.numeric() && ruleAnswer != null && "value".equals(ruleAnswer.status())
-                && "value".equals(answer.status())) {
+        if (field.numeric() && ruleAnswer != null && FieldAnswer.VALUE.equals(ruleAnswer.status())
+                && FieldAnswer.VALUE.equals(answer.status())) {
             Set<String> aiNumbers = new HashSet<>(TextUtils.numbersIn(answer.value()));
             Set<String> ruleNumbers = new HashSet<>(TextUtils.numbersIn(ruleAnswer.value()));
             if (!aiNumbers.isEmpty() && !ruleNumbers.isEmpty() && disjoint(aiNumbers, ruleNumbers)) {
@@ -95,7 +119,7 @@ public final class Verifier {
         if (a.sameAnswer(b)) {
             return true;
         }
-        if (!a.status().equals(b.status()) || !"value".equals(a.status())) {
+        if (!a.status().equals(b.status()) || !FieldAnswer.VALUE.equals(a.status())) {
             return false;
         }
         if (field.numeric()) {

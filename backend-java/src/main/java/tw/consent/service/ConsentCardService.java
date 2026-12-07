@@ -204,7 +204,7 @@ public class ConsentCardService {
             ConsentItem c = new ConsentItem();
             c.websiteId = site.id;
             c.textHash = textHash;
-            c.consentText = consentText.length() > 500 ? consentText.substring(0, 500) : consentText;
+            c.consentText = TextUtils.truncate(consentText, 500);
             return c;
         });
         item.requirement = requirement;
@@ -251,6 +251,6 @@ public class ConsentCardService {
         }
         String msg = err.getMessage();
         return "AI 分析失敗：" + (msg == null || msg.isEmpty() ? err.getClass().getSimpleName()
-                : msg.substring(0, Math.min(msg.length(), 120)));
+                : TextUtils.truncate(msg, 120));
     }
 }

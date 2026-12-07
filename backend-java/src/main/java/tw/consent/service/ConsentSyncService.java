@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import tw.consent.model.ConsentRecordSync;
 import tw.consent.repo.ConsentRecordSyncRepo;
+import tw.consent.text.TextUtils;
 
 /**
  * 同意紀錄同步（DFD 4.0 的伺服器端，D3 同意紀錄）。
@@ -34,8 +35,7 @@ public class ConsentSyncService {
         checkDeviceId(deviceId);
         consentRecords.deleteByDeviceId(deviceId);
         for (Map<String, Object> rec : records) {
-            String rid = String.valueOf(rec.getOrDefault("id", ""));
-            rid = rid.length() > 64 ? rid.substring(0, 64) : rid;
+            String rid = TextUtils.truncate(String.valueOf(rec.getOrDefault("id", "")), 64);
             if (!rid.isEmpty()) {
                 ConsentRecordSync s = new ConsentRecordSync();
                 s.deviceId = deviceId;

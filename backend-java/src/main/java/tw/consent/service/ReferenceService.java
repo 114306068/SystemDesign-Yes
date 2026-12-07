@@ -110,11 +110,7 @@ public class ReferenceService {
     /** 網站明確禁止自動化存取時，設為不支援。 */
     @Transactional
     public boolean setWebsiteAllowed(String domain, boolean allowed) {
-        Website site = websites.findByDomain(domain).orElseGet(() -> {
-            Website w = new Website();
-            w.domain = domain;
-            return w;
-        });
+        Website site = websites.findOrCreate(domain);
         site.allowed = allowed;
         websites.save(site);
         return site.allowed;

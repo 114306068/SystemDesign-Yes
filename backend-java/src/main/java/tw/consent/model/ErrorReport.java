@@ -14,6 +14,19 @@ import jakarta.persistence.Table;
 @Entity
 @Table(name = "error_reports", indexes = @Index(columnList = "result_id"))
 public class ErrorReport {
+
+    /** 回報的處理狀態（資料表 error_reports.status 存的值） */
+    public static final class Status {
+        /** 待審核 */
+        public static final String PENDING = "pending";
+        /** 已校正 */
+        public static final String CORRECTED = "corrected";
+        /** 回報不成立 */
+        public static final String REJECTED = "rejected";
+
+        private Status() {}
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     public Long id;
@@ -27,9 +40,9 @@ public class ErrorReport {
     @Column(columnDefinition = "TEXT")
     public String message = "";
 
-    /** pending：待審核；corrected：已校正；rejected：不成立 */
+    /** 處理狀態，見 {@link Status} */
     @Column(length = 16)
-    public String status = "pending";
+    public String status = Status.PENDING;
 
     @Column(name = "created_at")
     public Instant createdAt = Instant.now();

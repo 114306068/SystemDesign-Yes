@@ -15,9 +15,16 @@ import java.util.Set;
 public record FieldAnswer(String key, String status, String value, String quote, String note,
                           Map<String, Object> extra) {
 
-    public static final Set<String> STATUSES = Set.of("yes", "no", "value", "not_mentioned", "undetermined");
+    // 判斷狀態（也是資料表 analysis_results.status 存的值）
+    public static final String YES = "yes";
+    public static final String NO = "no";
+    public static final String VALUE = "value";
+    public static final String NOT_MENTIONED = "not_mentioned";
+    public static final String UNDETERMINED = "undetermined";
+
+    public static final Set<String> STATUSES = Set.of(YES, NO, VALUE, NOT_MENTIONED, UNDETERMINED);
     /** 有答案、而且必須有原文引文的狀態 */
-    public static final Set<String> GROUNDED = Set.of("yes", "no", "value");
+    public static final Set<String> GROUNDED = Set.of(YES, NO, VALUE);
 
     public FieldAnswer {
         extra = extra == null ? Map.of() : extra;
@@ -32,19 +39,19 @@ public record FieldAnswer(String key, String status, String value, String quote,
     }
 
     public static FieldAnswer yes(String key, String quote) {
-        return new FieldAnswer(key, "yes", null, quote);
+        return new FieldAnswer(key, YES, null, quote);
     }
 
     public static FieldAnswer no(String key, String quote) {
-        return new FieldAnswer(key, "no", null, quote);
+        return new FieldAnswer(key, NO, null, quote);
     }
 
     public static FieldAnswer value(String key, String value, String quote) {
-        return new FieldAnswer(key, "value", value, quote);
+        return new FieldAnswer(key, VALUE, value, quote);
     }
 
     public static FieldAnswer undetermined(String key, String note) {
-        return new FieldAnswer(key, "undetermined", null, null, note, null);
+        return new FieldAnswer(key, UNDETERMINED, null, null, note, null);
     }
 
     public boolean isGrounded() {
@@ -56,7 +63,7 @@ public record FieldAnswer(String key, String status, String value, String quote,
         if (!Objects.equals(status, other.status)) {
             return false;
         }
-        if ("value".equals(status)) {
+        if (VALUE.equals(status)) {
             return stripSpaces(value).equals(stripSpaces(other.value));
         }
         return true;

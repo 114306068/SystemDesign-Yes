@@ -12,7 +12,9 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import tw.consent.analysis.FieldAnswer;
 import tw.consent.config.AppSettings;
+import tw.consent.model.AnalysisResult.Confidence;
 import tw.consent.model.AnalysisResult;
 import tw.consent.model.CorrectionLog;
 import tw.consent.model.ErrorReport;
@@ -35,7 +37,7 @@ import tw.consent.text.TextUtils;
 @Service
 public class ReviewService {
 
-    private static final Set<String> NEEDS_QUOTE = Set.of("yes", "no", "value");
+    private static final Set<String> NEEDS_QUOTE = Set.of(FieldAnswer.YES, FieldAnswer.NO, FieldAnswer.VALUE);
 
     private final AppSettings settings;
     private final Pipeline pipeline;
@@ -71,8 +73,8 @@ public class ReviewService {
         m.put("versions", versions.count());
         m.put("sources", sources.count());
         m.put("results", results.count());
-        m.put("undetermined", results.countByStatus("undetermined"));
-        m.put("pending_reports", reports.countByStatus("pending"));
+        m.put("undetermined", results.countByStatus(FieldAnswer.UNDETERMINED));
+        m.put("pending_reports", reports.countByStatus(ErrorReport.Status.PENDING));
         m.put("by_confidence", byConfidence);
         m.put("analyzer", pipeline.analyzerName());
         return m;
@@ -81,10 +83,11 @@ public class ReviewService {
     /** 待審核清單：有人回報的、或系統判斷不確定的欄位，依回報數與熱門程度排序。 */
     @Transactional(readOnly = true)
     public List<Map<String, Object>> queue() {
-        Set<Long> pendingIds = reports.findByStatus("pending").stream().map(r -> r.resultId)
+        Set<Long> pendingIds = reports.findByStatus(ErrorReport.Status.PENDING).stream().map(r -> r.resultId)
                 .collect(Collectors.toSet());
         List<Map<String, Object>> out = new ArrayList<>();
-        for (AnalysisResult r : results.findReviewQueue(pendingIds.isEmpty() ? Set.of(-1L) : pendingIds)) {
+        for (AnalysisResult r : results.findReviewQueue(FieldAnswer.UNDETERMINED,
+                pendingIds.isEmpty() ? Set.of(-1L) : pendingIds, Confidence.CONFIRMED)) {
             TermsVersion v = versions.findById(r.versionId).orElseThrow();
             Map<String, Object> item = cards.resultToMap(r);
             item.put("note", r.note);
@@ -92,7 +95,7 @@ public class ReviewService {
             item.put("version_hits", v.hits);
             item.put("sources", sourcesOf(v));
             List<Map<String, Object>> rs = new ArrayList<>();
-            for (ErrorReport e : reports.findByResultIdAndStatus(r.id, "pending")) {
+            for (ErrorReport e : reports.findByResultIdAndStatus(r.id, ErrorReport.Status.PENDING)) {
                 Map<String, Object> rm = new LinkedHashMap<>();
                 rm.put("id", e.id);
                 rm.put("message", e.message);
@@ -153,16 +156,15 @@ public class ReviewService {
         }
         Map<String, Object> before = snapshot(result);
         result.status = status;
-        result.value = "value".equals(status) ? value : null;
-        result.quote = quote == null || quote.isEmpty() ? null
-                : quote.substring(0, Math.min(quote.length(), settings.getMaxQuoteChars()));
+        result.value = FieldAnswer.VALUE.equals(status) ? value : null;
+        result.quote = quote == null || quote.isEmpty() ? null : TextUtils.truncate(quote, settings.getMaxQuoteChars());
         result.quoteStart = quoteStart;
-        result.confidence = "confirmed";
+        result.confidence = Confidence.CONFIRMED;
         result.note = null;
         result.updatedAt = Instant.now();
         results.save(result);
         log(result, before, reason == null || reason.isEmpty() ? "人工校正" : reason);
-        resolveReports(result.id, "corrected");
+        resolveReports(result.id, ErrorReport.Status.CORRECTED);
         return cards.resultToMap(result);
     }
 
@@ -170,14 +172,14 @@ public class ReviewService {
     @Transactional
     public Map<String, Object> approve(Long resultId) {
         AnalysisResult result = FeedbackService.findResult(results, resultId);
-        if ("undetermined".equals(result.status)) {
+        if (FieldAnswer.UNDETERMINED.equals(result.status)) {
             throw ServiceException.invalid("「無法判斷」的欄位請用校正功能填入正確答案");
         }
         Map<String, Object> before = snapshot(result);
-        result.confidence = "confirmed";
+        result.confidence = Confidence.CONFIRMED;
         results.save(result);
         log(result, before, "確認原判斷正確");
-        resolveReports(result.id, "rejected");
+        resolveReports(result.id, ErrorReport.Status.REJECTED);
         return cards.resultToMap(result);
     }
 
@@ -231,7 +233,7 @@ public class ReviewService {
 
     private void resolveReports(Long resultId, String status) {
         Instant now = Instant.now();
-        for (ErrorReport e : reports.findByResultIdAndStatus(resultId, "pending")) {
+        for (ErrorReport e : reports.findByResultIdAndStatus(resultId, ErrorReport.Status.PENDING)) {
             e.status = status;
             e.resolvedAt = now;
             reports.save(e);

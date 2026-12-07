@@ -17,6 +17,21 @@ import jakarta.persistence.UniqueConstraint;
         uniqueConstraints = @UniqueConstraint(columnNames = {"version_id", "field_key"}),
         indexes = @Index(columnList = "version_id"))
 public class AnalysisResult {
+
+    /** 確定程度（資料表 analysis_results.confidence 存的值） */
+    public static final class Confidence {
+        /** AI 初判 */
+        public static final String AI = "ai";
+        /** 規則判斷 */
+        public static final String RULES = "rules";
+        /** 使用者已確認 */
+        public static final String COMMUNITY = "community";
+        /** 人工已確認 */
+        public static final String CONFIRMED = "confirmed";
+
+        private Confidence() {}
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     public Long id;
@@ -40,9 +55,9 @@ public class AnalysisResult {
     @Column(name = "quote_start")
     public Integer quoteStart;
 
-    /** ai：AI 初判；rules：規則判斷；community：使用者已確認；confirmed：人工已確認 */
+    /** 確定程度，見 {@link Confidence} */
     @Column(length = 16)
-    public String confidence = "ai";
+    public String confidence = Confidence.AI;
 
     /** 被判定為「無法判斷」時的原因，給管理員看 */
     @Column(length = 255)

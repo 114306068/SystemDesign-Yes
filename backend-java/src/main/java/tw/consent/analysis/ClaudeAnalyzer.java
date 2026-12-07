@@ -89,7 +89,7 @@ public class ClaudeAnalyzer implements Analyzer {
             String key = item.path("key").asText(null);
             String status = item.path("status").asText("");
             if (!FieldAnswer.STATUSES.contains(status)) {
-                status = "undetermined";
+                status = FieldAnswer.UNDETERMINED;
             }
             JsonNode v = item.get("value");
             String value;

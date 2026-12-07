@@ -42,8 +42,9 @@ public class TermsVersion {
 
     public boolean truncated;
 
+    /** 分析器名稱：rules，或 llm:模型名稱 */
     @Column(length = 64)
-    public String analyzer = "rules";
+    public String analyzer;
 
     public int hits;
 
