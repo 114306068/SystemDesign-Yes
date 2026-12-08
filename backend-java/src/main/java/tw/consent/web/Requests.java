@@ -47,6 +47,8 @@ public final class Requests {
         }
     }
 
+    public record FetchIn(@NotNull @Size(max = 1024) String url) {}
+
     public record VoteIn(@NotNull @Size(min = 8, max = 64) String deviceId) {}
 
     public record ReportIn(@Size(max = 64) String deviceId, @Size(max = 1000) String message) {

@@ -21,8 +21,10 @@ import tw.consent.service.ConsentCardService.VersionRef;
 import tw.consent.service.ConsentSyncService;
 import tw.consent.service.FeedbackService;
 import tw.consent.service.Pipeline;
+import tw.consent.service.PublicPageFetcher;
 import tw.consent.web.Requests.AnalyzeIn;
 import tw.consent.web.Requests.ConsentRecordsIn;
+import tw.consent.web.Requests.FetchIn;
 import tw.consent.web.Requests.ReportIn;
 import tw.consent.web.Requests.TryIn;
 import tw.consent.web.Requests.VersionCheckIn;
@@ -41,14 +43,17 @@ public class ApiController {
     private final ConsentCardService consentCards;
     private final FeedbackService feedback;
     private final ConsentSyncService consentSync;
+    private final PublicPageFetcher pageFetcher;
 
     public ApiController(AppSettings settings, Pipeline pipeline, ConsentCardService consentCards,
-                         FeedbackService feedback, ConsentSyncService consentSync) {
+                         FeedbackService feedback, ConsentSyncService consentSync,
+                         PublicPageFetcher pageFetcher) {
         this.settings = settings;
         this.pipeline = pipeline;
         this.consentCards = consentCards;
         this.feedback = feedback;
         this.consentSync = consentSync;
+        this.pageFetcher = pageFetcher;
     }
 
     @GetMapping("/health")
@@ -66,6 +71,15 @@ public class ApiController {
         return consentCards.analyzeConsent(body.pageUrl(), body.consentText(), body.domRequired(),
                 body.domSignals(),
                 body.documents().stream().map(d -> new DocumentInput(d.url(), d.title(), d.text())).toList());
+    }
+
+    /**
+     * 擴充功能自己讀不到條款網頁時（例如網站要求先拿暫時 Cookie 才給看），改由後端代讀。
+     * 後端每次都用全新的空白 Cookie，不會用到使用者的登入資料；內容只回傳、不儲存。
+     */
+    @PostMapping("/fetch")
+    public Map<String, Object> fetchPage(@Valid @RequestBody FetchIn body) {
+        return pageFetcher.fetchAsMap(body.url());
     }
 
     /** 網頁版：使用者自己貼上條款文字。 */

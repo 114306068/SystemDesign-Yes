@@ -1,6 +1,7 @@
 /*
  * 背景服務：
- * - 代替頁面讀取條款連結（遵守 robots.txt、不帶 Cookie、不讀 PDF）
+ * - 代替頁面讀取條款連結（遵守 robots.txt、不帶 Cookie、不讀 PDF）；
+ *   自己讀不到時（例如網站要先發暫時 Cookie）改請後端用全新的空白 Cookie 代讀
  * - 呼叫後端 API
  * - 管理「我的同意紀錄」（預設只存在本機）
  * - 每天檢查使用者同意過的條款是否改版
@@ -107,7 +108,19 @@ async function fetchDoc(url) {
     if (!resp.ok) return { ok: false, error: `讀取失敗（HTTP ${resp.status}），請直接閱讀原文` };
     return { ok: true, html: await resp.text(), finalUrl: resp.url };
   } catch {
-    return { ok: false, error: "讀取失敗，請直接閱讀原文" };
+    // 連線本身失敗（例如網站要先發暫時 Cookie 再轉址回同一頁，不帶 Cookie 會一直轉址）：
+    // 改請後端代讀。後端用全新的空白 Cookie 讀，不會用到使用者的登入資料
+    return fetchViaServer(url);
+  }
+}
+
+async function fetchViaServer(url) {
+  try {
+    const data = await api("/api/fetch", "POST", { url });
+    return { ok: true, html: data.html, finalUrl: data.final_url || url };
+  } catch (err) {
+    const detail = String((err && err.message) || "").replace(/^無法讀取原網址：.*$/, "");
+    return { ok: false, error: detail ? `${detail}，請直接閱讀原文` : "讀取失敗，請直接閱讀原文" };
   }
 }
 
