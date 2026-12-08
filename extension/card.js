@@ -55,33 +55,32 @@
   .actions button:disabled { color: #8c959f; cursor: default; }
   .foot { padding: 8px 14px; border-top: 1px solid #eaeef2; color: #656d76; font-size: 11px; }
   .loading { padding: 18px 0 14px; text-align: center; color: #656d76; }
-  /* 讀取中的小動畫：一張條款，每一行依序被「讀過」，掃描線由上往下移動 */
-  .ld-doc { position: relative; width: 58px; height: 72px; margin: 0 auto 12px; background: #fff;
-    border: 2px solid #d0d7de; border-radius: 6px; padding: 12px 9px; overflow: hidden;
-    animation: ld-float 2.4s ease-in-out infinite; }
-  .ld-doc::before { content: ""; position: absolute; top: -2px; right: -2px; width: 14px; height: 14px;
-    background: linear-gradient(225deg, #fff 50%, #d0d7de 50%); }
-  .ld-line { display: block; height: 5px; border-radius: 3px; background: #eaeef2; margin-bottom: 7px;
-    animation: ld-read 2.4s ease-in-out infinite; }
-  .ld-line:nth-child(1) { width: 100%; animation-delay: 0s; }
-  .ld-line:nth-child(2) { width: 82%; animation-delay: .3s; }
-  .ld-line:nth-child(3) { width: 94%; animation-delay: .6s; }
-  .ld-line:nth-child(4) { width: 60%; animation-delay: .9s; }
-  .ld-scan { position: absolute; left: 0; right: 0; top: 0; height: 14px;
-    background: linear-gradient(180deg, rgba(9,105,218,0), rgba(9,105,218,.22), rgba(9,105,218,0));
-    animation: ld-scan 2.4s ease-in-out infinite; }
+  /* 讀取中的小動畫：一隻小狗叼著條款在跑，地面往後捲動 */
+  .ld-dog { width: 132px; height: 76px; margin: 0 auto 8px; }
+  .ld-dog svg { display: block; width: 100%; height: 100%; overflow: visible; }
+  .ld-dog .bob { animation: ld-bob .4s ease-in-out infinite; }
+  .ld-dog .leg { transform-box: fill-box; transform-origin: 50% 0; }
+  .ld-dog .la { animation: ld-leg-a .4s ease-in-out infinite; }
+  .ld-dog .lb { animation: ld-leg-b .4s ease-in-out infinite; }
+  .ld-dog .tail { transform-box: fill-box; transform-origin: 100% 100%; animation: ld-wag .3s ease-in-out infinite alternate; }
+  .ld-dog .ear { transform-box: fill-box; transform-origin: 50% 0; animation: ld-ear .4s ease-in-out infinite; }
+  .ld-dog .ground { stroke-dasharray: 10 7; animation: ld-ground .5s linear infinite; }
+  .ld-dog .shadow { transform-box: fill-box; transform-origin: center; animation: ld-shadow .4s ease-in-out infinite; }
   .ld-text { font-size: 14px; color: #1f2328; font-weight: 600; }
   .ld-dots i { font-style: normal; animation: ld-dot 1.2s infinite; opacity: 0; }
   .ld-dots i:nth-child(2) { animation-delay: .2s; }
   .ld-dots i:nth-child(3) { animation-delay: .4s; }
   .ld-sub { font-size: 12px; margin-top: 6px; min-height: 18px; }
-  @keyframes ld-read { 0%, 100% { background: #eaeef2; } 20%, 45% { background: #0969da; } }
-  @keyframes ld-scan { 0% { top: -14px; } 100% { top: 72px; } }
-  @keyframes ld-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  @keyframes ld-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+  @keyframes ld-leg-a { 0%, 100% { transform: rotate(32deg); } 50% { transform: rotate(-32deg); } }
+  @keyframes ld-leg-b { 0%, 100% { transform: rotate(-32deg); } 50% { transform: rotate(32deg); } }
+  @keyframes ld-wag { from { transform: rotate(-12deg); } to { transform: rotate(14deg); } }
+  @keyframes ld-ear { 0%, 100% { transform: rotate(-8deg); } 50% { transform: rotate(18deg); } }
+  @keyframes ld-ground { to { stroke-dashoffset: 17; } }
+  @keyframes ld-shadow { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.85); } }
   @keyframes ld-dot { 0%, 20% { opacity: 0; } 40%, 100% { opacity: 1; } }
   @media (prefers-reduced-motion: reduce) {
-    .ld-doc, .ld-line, .ld-scan, .ld-dots i { animation: none; opacity: 1; }
-    .ld-scan { display: none; }
+    .ld-dog *, .ld-dots i { animation: none !important; opacity: 1; }
   }
   `;
 
@@ -217,15 +216,42 @@
     return box;
   }
 
+  // 叼著條款在跑的小狗（固定的 SVG，不含任何網頁內容）
+  const DOG_SVG = `<svg viewBox="0 0 132 76" xmlns="http://www.w3.org/2000/svg">
+    <line class="ground" x1="0" y1="70" x2="132" y2="70" stroke="#d0d7de" stroke-width="2" stroke-linecap="round"/>
+    <ellipse class="shadow" cx="62" cy="70" rx="30" ry="3" fill="#eaeef2"/>
+    <g class="bob">
+      <rect class="leg lb" x="40" y="44" width="6" height="19" rx="3" fill="#a8693a"/>
+      <rect class="leg la" x="72" y="44" width="6" height="19" rx="3" fill="#a8693a"/>
+      <path class="tail" d="M28 40 Q18 36 16 24" fill="none" stroke="#c98146" stroke-width="5" stroke-linecap="round"/>
+      <ellipse cx="56" cy="42" rx="28" ry="13" fill="#d8924f"/>
+      <rect class="leg la" x="34" y="46" width="6" height="19" rx="3" fill="#d8924f"/>
+      <rect class="leg lb" x="66" y="46" width="6" height="19" rx="3" fill="#d8924f"/>
+      <circle cx="88" cy="28" r="13" fill="#d8924f"/>
+      <ellipse cx="100" cy="33" rx="9" ry="6.5" fill="#e9b17c"/>
+      <circle cx="108" cy="30" r="2.6" fill="#3b2a1e"/>
+      <circle cx="91" cy="24" r="2" fill="#3b2a1e"/>
+      <ellipse class="ear" cx="81" cy="22" rx="5" ry="10" fill="#a8693a"/>
+      <g transform="rotate(-8 108 40)">
+        <rect x="100" y="34" width="20" height="16" rx="2" fill="#fff" stroke="#8c959f" stroke-width="1.5"/>
+        <line x1="104" y1="39" x2="116" y2="39" stroke="#0969da" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="104" y1="43" x2="114" y2="43" stroke="#8c959f" stroke-width="1.5" stroke-linecap="round"/>
+        <line x1="104" y1="47" x2="112" y2="47" stroke="#8c959f" stroke-width="1.5" stroke-linecap="round"/>
+      </g>
+    </g>
+  </svg>`;
+
+  function dog() {
+    const box = el("div", { class: "ld-dog", "aria-hidden": "true" });
+    box.innerHTML = DOG_SVG;
+    return box;
+  }
+
   // 讀取中：小動畫＋已等待秒數。依實測，第一次分析一份條款約 5–10 秒；伺服器休眠後喚醒最久約 2 分鐘
   function renderLoading(message) {
     const sub = el("div", { class: "ld-sub" });
     const box = el("div", { class: "loading", role: "status", "aria-live": "polite" }, [
-      el("div", { class: "ld-doc", "aria-hidden": "true" }, [
-        el("span", { class: "ld-line" }), el("span", { class: "ld-line" }),
-        el("span", { class: "ld-line" }), el("span", { class: "ld-line" }),
-        el("span", { class: "ld-scan" }),
-      ]),
+      dog(),
       el("div", { class: "ld-text" }, [
         String(message).replace(/[.…。]+$/, ""),
         el("span", { class: "ld-dots", "aria-hidden": "true" }, [el("i", { text: "." }), el("i", { text: "." }), el("i", { text: "." })]),
