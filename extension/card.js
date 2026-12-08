@@ -48,6 +48,7 @@
   .detail { display: none; margin: 6px 0 2px 100px; font-size: 12px; }
   .row.open .detail { display: block; }
   .quote { background: #f6f8fa; border-left: 3px solid #8c959f; padding: 4px 8px; color: #1f2328; margin-bottom: 6px; }
+  .hint { color: #57606a; font-size: 12px; margin-top: 4px; }
   .actions { display: flex; flex-wrap: wrap; gap: 6px; }
   .actions a, .actions button { font-size: 12px; border: 1px solid #d0d7de; background: #fff; border-radius: 6px;
     padding: 2px 8px; color: #0969da; cursor: pointer; text-decoration: none; font-family: inherit; }
@@ -122,8 +123,9 @@
     else if (f.status === "undetermined") detail.appendChild(el("div", { text: "系統無法確定，為避免誤導而不顯示答案，請直接閱讀原文。" }));
 
     const actions = el("div", { class: "actions" });
-    if (doc.url && /^https?:/.test(doc.url)) {
-      actions.appendChild(el("a", { href: textFragmentUrl(doc.url, displayQuote), target: "_blank", rel: "noopener",
+    const openUrl = doc.open_url || doc.url; // 補讀的條款：送到後端的網址不帶查詢參數，開啟時用完整網址
+    if (openUrl && /^https?:/.test(openUrl)) {
+      actions.appendChild(el("a", { href: textFragmentUrl(openUrl, displayQuote), target: "_blank", rel: "noopener",
         text: displayQuote ? "在原文中查看" : "開啟原文" }));
     }
     if (handlers.onConfirm && displayQuote && f.confidence !== "confirmed") {
@@ -156,7 +158,20 @@
     if (doc.error) {
       box.appendChild(el("div", { class: "err", text: doc.error }));
       if (doc.url && /^https?:/.test(doc.url)) {
-        box.appendChild(el("div", { class: "actions" }, [el("a", { href: doc.url, target: "_blank", rel: "noopener", text: "開啟原文" })]));
+        // 開啟原文後，擴充功能會讀取那個分頁已顯示的內容，自動補上這份的分析
+        const hint = handlers.onOpenDoc
+          ? el("div", { class: "hint", text: "按「開啟原文」後，擴充功能會讀取那個分頁畫面上的條款文字，" +
+            "先遮蔽明顯的個人資料（email、電話、證號、訂位代號等），再送去分析並補在這裡。" })
+          : null;
+        const open = () => {
+          if (!handlers.onOpenDoc) return;
+          handlers.onOpenDoc(doc.url);
+          hint.textContent = "已開啟原文：等網頁顯示內容（幾秒鐘），讀取並遮蔽個人資料後，這裡會自動補上分析。";
+        };
+        box.appendChild(el("div", { class: "actions" }, [
+          el("a", { href: doc.url, target: "_blank", rel: "noopener", text: "開啟原文", onclick: open }),
+        ]));
+        if (hint) box.appendChild(hint);
       }
       return box;
     }

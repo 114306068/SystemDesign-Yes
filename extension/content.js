@@ -36,6 +36,7 @@
 
   const tracked = new Map(); // checkbox → 狀態
   let panelHost = null;
+  let panelState = null; // 卡片目前顯示的是哪一個勾選
   let toastHost = null;
 
   // ---------- 與背景服務溝通 ----------
@@ -333,6 +334,15 @@
   // ---------- 讀取條款 ----------
 
   const pageUrl = () => location.href.split("#")[0];
+  // 送到後端的網址不帶查詢參數：訂票流程的網址常常夾帶訂位資料或登入代碼（例如 ?data=…、?session=…）
+  const stripQuery = (url) => {
+    try {
+      const u = new URL(url);
+      return u.origin + u.pathname;
+    } catch {
+      return url;
+    }
+  };
   const squash = (s) => (s || "").normalize("NFKC").replace(/\s+/g, "");
 
   // 沒有真正網址的連結（href="#"、javascript:），要靠 onclick 或頁面上的彈出視窗找條款
@@ -468,6 +478,12 @@
       if (el) return inlineDocument(el, linkTitle);
     }
     const url = isPseudoHref(raw) ? urlFromAttributes(a) : a.href;
+    // 使用者按「開啟原文」後，從那個分頁補讀到的內容
+    const filled = url && state.filled && state.filled[url];
+    // 這種條款是依使用者這次的操作產生的（例如依訂位顯示的票價規則），網址只送「網站＋路徑」，
+    // 原本的完整網址只留在本機給「開啟原文」用
+    if (filled && filled.text) return { url: stripQuery(url), openUrl: url, title: filled.title || linkTitle, text: filled.text };
+    if (filled && filled.error) return { url, title: linkTitle, error: filled.error };
     let error = null;
     let fetched = null;
     if (url) {
@@ -524,7 +540,7 @@
         path: "/api/analyze",
         method: "POST",
         body: {
-          page_url: pageUrl(),
+          page_url: stripQuery(pageUrl()),
           consent_text: state.consentText.slice(0, 500),
           dom_required: state.kind === "button" ? null : state.cb.required || null,
           dom_signals: signals,
@@ -533,7 +549,11 @@
       });
       // 讀取失敗的文件也列出來，提醒使用者自己看
       const byUrl = new Map(result.documents.map((d) => [d.url, d]));
-      result.documents = docs.map((d) => byUrl.get(d.url) || d);
+      result.documents = docs.map((d) => {
+        const r = byUrl.get(d.url);
+        if (!r) return d;
+        return d.openUrl ? { ...r, open_url: d.openUrl } : r;
+      });
       result.overview = { ...(result.overview || {}), document_count: docs.length };
       state.result = result;
       return result;
@@ -576,11 +596,14 @@
   function closePanel() {
     if (panelHost) panelHost.remove();
     panelHost = null;
+    panelState = null;
   }
 
   async function openPanel(state) {
     const root = ensurePanel();
+    panelState = state;
     const handlers = {
+      onOpenDoc: (url) => send("WATCH_DOC", { url }).catch(() => {}),
       onClose: closePanel,
       onConfirm: async (id) => send("API", { path: `/api/results/${id}/confirm`, method: "POST",
         body: { device_id: await send("GET_DEVICE_ID") } }),
@@ -713,8 +736,110 @@
     setTimeout(close, ask ? 12000 : 6000);
   }
 
+  // ---------- 開啟原文後補讀 ----------
+
+  // 原分頁：收到新分頁讀到的內容，補進對應的勾選，重新分析；卡片開著就更新
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (!msg || msg.type !== "DOC_FILLED") return false;
+    for (const state of tracked.values()) {
+      const docs = (state.result && state.result.documents) || [];
+      if (!docs.some((d) => d.url === msg.docUrl && d.error)) continue;
+      state.filled = { ...(state.filled || {}),
+        [msg.docUrl]: msg.text ? { title: msg.title, text: msg.text } : { error: msg.error } };
+      state.analysis = null;
+      if (panelState === state) openPanel(state);
+      else analyze(state);
+    }
+    return false;
+  });
+
+  // 送出前遮蔽明顯的個資格式。只用在「開啟原文後補讀」的頁面：這種頁面是依使用者這次的訂位或操作產生的，
+  // 可能夾帶個人資料。姓名沒有固定格式，只能遮蔽寫在「姓名：」這類標籤後面的。
+  const MASK = "〔已遮蔽〕";
+  const MASK_RULES = [
+    // 姓名、訂位代號等：遮蔽標籤後面的值
+    [/((?:旅客|乘客|會員|持卡人)?姓名|passenger name|訂位代號|訂位編號|訂單編號|預訂編號|確認編號|會員編號|會員卡號|PNR|booking ref(?:erence)?(?: number)?|confirmation (?:number|code))(\s*[:：#]\s*)([^\n，,；;]{1,40})/gi, // 要有冒號：條款裡「姓名、電話等個人資料」這種說明不遮
+      (_m, label, sep) => label + sep + MASK],
+    [/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, () => MASK], // email
+    [/\b[A-Z][12489]\d{8}\b/g, () => MASK], // 身分證、居留證號
+    [/(?:\+?886[-\s]?|\b0)9\d{2}[-\s]?\d{3}[-\s]?\d{3}\b/g, () => MASK], // 手機
+    // 會員號等長串數字：連續 11 位以上
+    [/\b\d{11,}\b/g, () => MASK],
+    // 卡號：「4 位一組 × 4」而且通過信用卡檢查碼；金額表（1500 2000 3000 4000）不算
+    [/\b\d{4}(?:[ -]\d{4}){3}\b/g, (m) => (luhnValid(m.replace(/\D/g, "")) ? MASK : m)],
+  ];
+
+  function luhnValid(digits) {
+    let sum = 0;
+    for (let i = 0; i < digits.length; i++) {
+      let d = Number(digits[digits.length - 1 - i]);
+      if (i % 2 === 1) {
+        d *= 2;
+        if (d > 9) d -= 9;
+      }
+      sum += d;
+    }
+    return sum % 10 === 0;
+  }
+
+  function maskPersonal(text) {
+    let count = 0;
+    let out = text;
+    for (const [re, fn] of MASK_RULES) {
+      out = out.replace(re, (...args) => {
+        const r = fn(...args);
+        if (r !== args[0]) count++;
+        return r;
+      });
+    }
+    return { text: out, count };
+  }
+
+  function pageDocText() {
+    const root = document.querySelector("main, article, [role=main]") || document.body;
+    return root ? blockText(root) : "";
+  }
+
+  // 條款分頁：如果這是使用者剛從卡片打開的條款，等網頁顯示內容後讀取已顯示的文字送回去
+  async function readOpenedDoc() {
+    let watch = null;
+    try {
+      watch = await send("DOC_TAB_CHECK");
+    } catch {
+      return;
+    }
+    if (!watch) return;
+    let last = -1;
+    for (let i = 0; i < 30; i++) { // 最多等 30 秒
+      await new Promise((r) => setTimeout(r, 1000));
+      const text = pageDocText();
+      const len = squash(text).length;
+      if (len >= 200 && len === last) { // 內容夠長、而且一秒內沒有再變，表示網頁顯示完了
+        const masked = maskPersonal(text.slice(0, 200000));
+        await send("DOC_TAB_TEXT", { id: watch.id, title: document.title, text: masked.text }).catch(() => {});
+        showReadToast(masked.count);
+        return;
+      }
+      last = len;
+    }
+    await send("DOC_TAB_TEXT", { id: watch.id,
+      error: "開啟原文後仍讀不到條款內容，請直接閱讀原文。" }).catch(() => {});
+  }
+
+  function showReadToast(maskedCount) {
+    const host = document.createElement("div");
+    host.dataset.consentTenSeconds = "toast";
+    host.style.cssText = "position:fixed;bottom:16px;right:16px;z-index:2147483646;background:#24292f;color:#fff;" +
+      "font:13px/1.5 system-ui,sans-serif;padding:8px 12px;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.2);";
+    host.textContent = "同意前十秒：已讀取這份條款，回到原本的分頁就能看到分析。" +
+      (maskedCount ? `（已先遮蔽 ${maskedCount} 處可能的個人資料）` : "");
+    document.documentElement.appendChild(host);
+    setTimeout(() => host.remove(), 6000);
+  }
+
   // ---------- 啟動 ----------
 
+  readOpenedDoc();
   scan();
   let timer = null;
   new MutationObserver(() => {
