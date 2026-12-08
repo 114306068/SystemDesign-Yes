@@ -338,11 +338,11 @@
   // 沒有真正網址的連結（href="#"、javascript:），要靠 onclick 或頁面上的彈出視窗找條款
   const isPseudoHref = (raw) => !raw || raw === "#" || /^javascript:/i.test(raw);
 
-  function linksOf(state) {
-    if (state.kind === "button") return [];
-    const seen = new Set();
-    const out = [];
-    for (const a of state.container.querySelectorAll("a[href], a[onclick], [data-href], [data-url]")) {
+  const LINK_SELECTOR = "a[href], a[onclick], [data-href], [data-url]";
+  const DOC_LINK_RE = new RegExp(DOC_RE.source + "|細則|規定|規範|條例", "i");
+
+  function collectLinks(elements, out, seen) {
+    for (const a of elements) {
       const raw = (a.getAttribute("href") || "").trim();
       if (/^(mailto:|tel:)/i.test(raw)) continue;
       if (!(a.textContent || "").trim()) continue;
@@ -353,6 +353,31 @@
       if (out.length >= MAX_DOCS) break;
     }
     return out;
+  }
+
+  // 勾選文字裡沒有連結時（例如條款連結列在勾選框上方的清單），往外找附近的條款連結：
+  // 勾選文字要提到條款（「接受條款及細則」）才找；最多往上 4 層、不超出表單；
+  // 只取文字像文件名稱的連結，離勾選框最近的那一層優先
+  function nearbyTermLinks(state) {
+    if (!DOC_LINK_RE.test(state.consentText || "")) return [];
+    let node = state.container.parentElement;
+    for (let i = 0; node && i < 4 && node !== document.body; i++, node = node.parentElement) {
+      const links = [...node.querySelectorAll(LINK_SELECTOR)].filter((a) => {
+        const label = cjkLabel(a.textContent);
+        if (!label || label.length > 40 || !DOC_LINK_RE.test(label) || !isVisible(a)) return false;
+        // 屬於別的勾選框的連結不要搶
+        return ![...tracked.values()].some((s) => s !== state && s.container.contains(a));
+      });
+      if (links.length) return collectLinks(links, [], new Set());
+      if (node.tagName === "FORM") break;
+    }
+    return [];
+  }
+
+  function linksOf(state) {
+    if (state.kind === "button") return [];
+    const own = collectLinks(state.container.querySelectorAll(LINK_SELECTOR), [], new Set());
+    return own.length ? own : nearbyTermLinks(state);
   }
 
   function blockText(root) {
