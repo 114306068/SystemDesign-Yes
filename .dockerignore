@@ -1,0 +1,8 @@
+# Docker 建置只需要 backend-java 與 extension/card.js
+**/target/
+**/*.db
+**/*.db-*
+.git/
+.claude/
+dist/
+docs/

@@ -7,3 +7,9 @@ venv/
 .env
 .DS_Store
 node_modules/
+dist/
+
+# Java 版（backend-java）的建置輸出
+target/
+*.db-shm
+*.db-wal
