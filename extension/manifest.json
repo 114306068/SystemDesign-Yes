@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "同意前十秒",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "在按下任何「我同意」之前，十秒看懂你同意了什麼；並記錄你同意過的條款。",
   "permissions": ["storage", "alarms"],
   "host_permissions": ["<all_urls>"],
