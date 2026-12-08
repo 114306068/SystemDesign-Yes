@@ -196,7 +196,10 @@
   function isAgreeButton(el) {
     if (el.dataset.consentTenSeconds) return false;
     const label = cjkLabel(el.innerText || el.value);
-    return !!label && label.length <= 40 && AGREE_RE.test(label) && !REFUSE_RE.test(label);
+    if (!label || label.length > 40 || REFUSE_RE.test(label)) return false;
+    // 按鈕要以「同意」開頭（「我已閱讀並同意」「同意並繼續」），或本身就很短（「閱讀完畢，同意」）；
+    // 否則像「…屬於必要同意」這種說明文字的連結卡片也會被當成同意按鈕
+    return AGREE_START_RE.test(label) || (label.length <= 12 && AGREE_RE.test(label));
   }
 
   function scanButtons() {
