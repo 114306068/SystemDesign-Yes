@@ -35,6 +35,9 @@ public final class TextUtils {
     private static final Pattern VOLATILE_LINE = Pattern.compile(
             "^\\s*(最後更新|最近更新|更新日期|修訂日期|列印日期|列印時間|瀏覽人次|Last updated|Updated on).*$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE | Pattern.MULTILINE | Pattern.UNICODE_CHARACTER_CLASS);
+    /** 看不見的控制字元與零寬字元（有些網頁原始碼夾帶 NUL）：複製貼上時瀏覽器會丟掉，讀網頁時要自己清掉，
+     *  否則 AI 引用的句子對不上原文、驗證不過 */
+    private static final Pattern INVISIBLE = Pattern.compile("[\\p{Cc}&&[^\\n\\t]]|[\\u200B-\\u200D\\u2060\\uFEFF]");
     private static final Pattern SPACES = Pattern.compile("[ \\t\u3000\u00a0]+");
     private static final Pattern SENTENCE_END = Pattern.compile("(?<=[。；！？!?;])|\\n");
 
@@ -42,6 +45,7 @@ public final class TextUtils {
     public static String normalize(String text) {
         String t = Normalizer.normalize(text == null ? "" : text, Normalizer.Form.NFKC);
         t = t.replace("\r\n", "\n").replace("\r", "\n");
+        t = INVISIBLE.matcher(t).replaceAll("");
         t = VOLATILE_LINE.matcher(t).replaceAll("");
         t = SPACES.matcher(t).replaceAll(" ");
         StringBuilder out = new StringBuilder();

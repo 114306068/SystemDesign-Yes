@@ -40,6 +40,14 @@ class TextAndVerifyTest {
     }
 
     @Test
+    void normalizeDropsInvisibleCharacters() {
+        // 國泰航空條款頁的原始碼在句子中間夾帶 NUL；複製貼上的版本沒有
+        String fromPage = TextUtils.normalize("將不可只就兩人\u0000\u0000中的一人\u200b之航班機票完成付款。");
+        assertEquals("將不可只就兩人中的一人之航班機票完成付款。", fromPage);
+        assertEquals(TextUtils.normalize("第一行\n第二行"), TextUtils.normalize("第一行\n\ufeff第二行"));
+    }
+
+    @Test
     void normalizeIgnoresVolatileDatesAndSpacing() {
         String a = TextUtils.normalize("最後更新日期：2026年1月1日\n第一條　本條款   適用於會員。");
         String b = TextUtils.normalize("最後更新日期：2026年9月9日\n\n第一條 本條款 適用於會員。");
